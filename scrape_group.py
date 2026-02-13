@@ -69,11 +69,27 @@ def extract_posts_via_eval(page) -> list[PostPayload]:
           const maxCandidateHrefs = {MAX_CANDIDATE_HREFS};
           const maxParentTraversal = {MAX_PARENT_TRAVERSAL};
           const pick = (root, sel) => root.querySelector(sel);
-          const getCandidateHrefs = (root) =>
-            Array.from(root.querySelectorAll('a[href]'))
-              .map(a => a.getAttribute('href'))
-              .filter(h => h && h !== '#' && !h.startsWith('?'))
-              .slice(0, maxCandidateHrefs);
+          const normalizeHref = (href) => {{
+            if (!href) return null;
+            const trimmed = href.trim();
+            if (!trimmed || trimmed === '#' || trimmed.startsWith('?')) return null;
+            if (trimmed.startsWith('javascript:')) return null;
+            return trimmed;
+          }};
+
+          const getCandidateHrefs = (root) => {{
+            const anchors = Array.from(root.querySelectorAll('a'));
+            const hrefs = [];
+            for (const a of anchors) {{
+              const attrHref = normalizeHref(a.getAttribute('href'));
+              const propHref = normalizeHref(a.href);
+              const candidate = attrHref || propHref;
+              if (!candidate) continue;
+              if (candidate === window.location.href) continue;
+              hrefs.push(candidate);
+            }}
+            return Array.from(new Set(hrefs)).slice(0, maxCandidateHrefs);
+          }};
 
           const isPostHref = (href) =>
             href &&
@@ -81,8 +97,6 @@ def extract_posts_via_eval(page) -> list[PostPayload]:
              href.includes('/permalink/') ||
              href.includes('permalink.php') ||
              href.includes('story_fbid=') ||
-             href.includes('set=pcb.') ||
-             href.includes('source_id=') ||
              (href.includes('/groups/') && href.includes('/posts/')));
 
           const bestPostHref = (hrefs) => {{
@@ -90,6 +104,19 @@ def extract_posts_via_eval(page) -> list[PostPayload]:
             if (!candidates.length) return null;
             candidates.sort((a, b) => b.length - a.length);
             return candidates[0];
+          }};
+
+          const isTimestampLabel = (label) => {{
+            if (!label) return false;
+            const lower = label.toLowerCase();
+            return lower.includes(' at ') ||
+              lower.includes('yesterday') ||
+              lower.includes('today') ||
+              lower.includes('just now') ||
+              /\\d{{1,2}}:\\d{{2}}/.test(lower) ||
+              /\\d{{4}}/.test(lower) ||
+              /\\b\\d+\\s*(m|min|mins|h|hr|hrs|d|day|days|w|wk|wks|y|yr|yrs)\\b/.test(lower) ||
+              /\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\\b/.test(lower);
           }};
 
           const extractTimestamp = (root, postHref) => {{
@@ -105,48 +132,57 @@ def extract_posts_via_eval(page) -> list[PostPayload]:
               const ut = utimeEl.getAttribute('data-utime');
               if (ut) return ut;
             }}
-            if (postHref) {{
-              const timeLink = Array.from(root.querySelectorAll('a[aria-label][href]'))
-                .find(a => (a.getAttribute('href') || '').includes(postHref));
-              if (timeLink) {{
-                const t = (timeLink.getAttribute('aria-label') || '').trim();
-                if (t) return t;
-              }}
-            }}
-            const genericTime = pick(root, 'a[aria-label*=\" at \"]');
-            if (genericTime) {{
-              const t = (genericTime.getAttribute('aria-label') || '').trim();
+            const timeLink = Array.from(root.querySelectorAll('a[aria-label][href]'))
+              .find(a => isPostHref(a.getAttribute('href') || '') && isTimestampLabel(a.getAttribute('aria-label')));
+            if (timeLink) {{
+              const t = (timeLink.getAttribute('aria-label') || '').trim();
               if (t) return t;
+            }}
+            const timeTextEl = Array.from(root.querySelectorAll('a, span'))
+              .find(el => isTimestampLabel(el.getAttribute('aria-label') || el.innerText || ''));
+            if (timeTextEl) {{
+              const label = (timeTextEl.getAttribute('aria-label') || '').trim();
+              const text = (timeTextEl.innerText || timeTextEl.textContent || '').trim();
+              return label || text || null;
             }}
             return null;
           }};
 
           const pickAuthor = (root) => {{
+            const normalizeText = (value) => (value || '').replace(/\\s+/g, ' ').trim();
             const anchors = Array.from(root.querySelectorAll('a[role=\"link\"][href]'))
-              .filter(a => (a.innerText || '').trim());
+              .filter(a => normalizeText(a.innerText || a.textContent));
+            const isProfileHref = (href) =>
+              href.includes('/user/') ||
+              href.includes('profile.php') ||
+              href.includes('/people/');
+            const preferred = anchors.filter(a => isProfileHref(a.getAttribute('href') || ''));
             const filtered = anchors.filter(a => {{
               const href = a.getAttribute('href') || '';
-              return !href.includes('/groups/') &&
-                     !href.includes('/posts/') &&
+              return !href.includes('/posts/') &&
                      !href.includes('/permalink/') &&
                      !href.includes('story_fbid=') &&
                      !href.includes('/photo') &&
-                     !href.includes('/stories/');
+                     !href.includes('/stories/') &&
+                     !href.includes('/hashtag/');
             }});
-            const target = filtered[0] || anchors[0];
-            return target
-              ? {{ name: (target.innerText || '').trim() || null, url: target.getAttribute('href') }}
-              : {{ name: null, url: null }};
+            const target = preferred[0] || filtered[0] || anchors[0];
+            if (!target) return {{ name: null, url: null }};
+            const name = normalizeText(target.textContent || target.innerText);
+            return {{ name: name || null, url: target.getAttribute('href') }};
           }};
 
           const messageNodes = Array.from(document.querySelectorAll('div[data-ad-preview=\"message\"]'));
           if (messageNodes.length) {{
             return messageNodes.map(msg => {{
-              let root = msg;
-              for (let i = 0; i < maxParentTraversal && root; i++) {{
-                const hrefs = getCandidateHrefs(root);
-                if (bestPostHref(hrefs)) break;
-                root = root.parentElement;
+              let root = msg.closest('div[role=\"article\"]');
+              if (!root) {{
+                root = msg;
+                for (let i = 0; i < maxParentTraversal && root; i++) {{
+                  const hrefs = getCandidateHrefs(root);
+                  if (hrefs.length) break;
+                  root = root.parentElement;
+                }}
               }}
               if (!root) root = msg.parentElement || msg;
               const candidate_hrefs = getCandidateHrefs(root);
@@ -268,7 +304,7 @@ def main() -> int:
         raise SystemExit(f"Storage state not found: {storage_path}")
 
     group_id: str | None = None
-    m = re.search(r"/groups/(\\d+)", args.url)
+    m = re.search(r"/groups/(\d+)", args.url)
     if m:
         group_id = m.group(1)
 

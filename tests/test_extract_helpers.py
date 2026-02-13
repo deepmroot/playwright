@@ -81,3 +81,49 @@ def test_ensure_required_fields_fills_missing():
     assert filled["text"] == "Hello from post"
     assert filled["clean_text"] == "Hello from post"
     assert filled["author_url"].startswith("https://www.facebook.com/")
+
+
+def test_ensure_required_fields_derives_post_id_when_missing():
+    post = {
+        "author": "Test User",
+        "author_url": None,
+        "timestamp": "2d",
+        "post_id": None,
+        "post_url": None,
+        "text": "Hello from derived post",
+        "raw_text": "Hello from derived post",
+        "clean_text": "Hello from derived post",
+    }
+    filled = ensure_required_fields(post, group_id="462667276465477", fill_value="(missing)")
+    assert filled["post_id"].startswith("derived_")
+    assert "post_id=derived_" in filled["post_url"]
+
+
+def test_ensure_required_fields_rejects_garbled_author():
+    post = {
+        "author": "s o t p n e r",
+        "author_url": None,
+        "timestamp": None,
+        "post_id": "999",
+        "post_url": None,
+        "text": "Valid post text",
+        "raw_text": "Valid post text",
+        "clean_text": "Valid post text",
+    }
+    filled = ensure_required_fields(post, group_id="462667276465477", fill_value="(missing)")
+    assert filled["author"] == "(missing)"
+
+
+def test_ensure_required_fields_rejects_garbled_timestamp():
+    post = {
+        "author": "Valid Author",
+        "author_url": None,
+        "timestamp": "o t e s t i n g h r s d a y",
+        "post_id": "999",
+        "post_url": None,
+        "text": "Valid post text",
+        "raw_text": "Valid post text",
+        "clean_text": "Valid post text",
+    }
+    filled = ensure_required_fields(post, group_id="462667276465477", fill_value="(missing)")
+    assert filled["timestamp"] == "(missing)"

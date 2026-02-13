@@ -46,6 +46,8 @@ when explicit links are missing.
 - Walk upward to find a parent container with author/link/timestamp.
 - Extract post URL from any permalink-like href in the container; normalize relative URLs.
 - Derive `post_id` from permalink URL and synthesize group permalink if needed.
+- When no permalink-like href exists, derive a deterministic post_id hash from
+  author/text/timestamp and build a fallback URL to keep fields non-null.
 - Expand “See more” and warm posts (scroll/hover) to force DOM hydration.
 - Provide a cleanup step to remove Facebook boilerplate text from `raw_text`.
 
