@@ -1,0 +1,8 @@
+.venv/
+.cache/
+.config/
+.playwright/
+!.playwright/cli.config.json
+.playwright-cli/
+.profiles/
+__pycache__/
