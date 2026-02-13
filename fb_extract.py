@@ -33,6 +33,9 @@ REQUIRED_FIELDS = [
     "clean_text",
 ]
 
+# Initial length used for tie-breaking URL selection.
+URL_LENGTH_FALLBACK = -1
+
 POST_ID_PATTERNS: list[tuple[re.Pattern[str], int]] = [
     (re.compile(r"story_fbid=(\d+)"), PostIdScore.story_fbid),
     (re.compile(r"/permalink/(\d+)"), PostIdScore.permalink),
@@ -67,6 +70,25 @@ def extract_post_id_from_urls(urls: Iterable[str]) -> str | None:
                 best_score = score
                 best_id = match.group(1)
     return best_id
+
+
+def select_best_post_url(urls: Iterable[str]) -> str | None:
+    """Choose the most likely post URL from a list of URLs."""
+    best_url: str | None = None
+    best_score = PostIdScore.fallback
+    best_length = URL_LENGTH_FALLBACK
+    for url in urls:
+        if not url:
+            continue
+        score = PostIdScore.fallback
+        for pattern, pattern_score in POST_ID_PATTERNS:
+            if pattern.search(url):
+                score = max(score, pattern_score)
+        if score > best_score or (score == best_score and len(url) > best_length):
+            best_score = score
+            best_length = len(url)
+            best_url = url
+    return best_url
 
 
 def normalize_facebook_url(url: str | None) -> str | None:

@@ -7,6 +7,7 @@ from fb_extract import (
     extract_post_id_from_url,
     extract_post_id_from_urls,
     normalize_facebook_url,
+    select_best_post_url,
 )
 
 
@@ -37,6 +38,16 @@ def test_extract_post_id_from_urls_fixture():
     parser = HrefParser()
     parser.feed(fixture.read_text(encoding="utf-8"))
     assert extract_post_id_from_urls(parser.hrefs) == "555"
+
+
+def test_select_best_post_url():
+    hrefs = [
+        "/groups/462667276465477/permalink/333/",
+        "https://www.facebook.com/permalink.php?story_fbid=555&id=462667276465477",
+        "https://www.facebook.com/photo/?fbid=111&set=pcb.222",
+        "https://l.facebook.com/l.php?u=https://x&source_id=444",
+    ]
+    assert select_best_post_url(hrefs) == "https://www.facebook.com/permalink.php?story_fbid=555&id=462667276465477"
 
 
 def test_normalize_facebook_url():

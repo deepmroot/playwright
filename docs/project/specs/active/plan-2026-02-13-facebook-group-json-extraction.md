@@ -74,6 +74,12 @@ when explicit links are missing.
 - [x] Ensure no-null output by applying fallbacks (e.g., derived post_url, placeholder text).
 - [x] Add tests for helper functions and fixture-based extraction.
 
+### Phase 2: Integrate helpers into the scraper
+
+- [x] Normalize candidate hrefs and choose best post URLs.
+- [x] Wire helper normalization into scraper output (non-null fields).
+- [x] Replace magic numbers with documented constants.
+
 ## Testing Strategy
 
 - Unit tests for text cleanup, URL normalization, and ID extraction.
