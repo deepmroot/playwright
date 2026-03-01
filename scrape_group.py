@@ -245,16 +245,54 @@ def load_posts(page, scrolls: int, delay_ms: int) -> list[PostPayload]:
 
 
 def expand_see_more(page) -> None:
-    """Expand truncated post bodies to improve text extraction."""
+    """Expand truncated post bodies to reveal hidden phone numbers."""
+    print("[DEBUG] expand_see_more starting - clicking 'See more' to reveal hidden content")
+    
     try:
-        buttons = page.locator("div[role='article'] button:has-text('See more')")
-        for i in range(min(buttons.count(), MAX_EXPAND_BUTTONS)):
-            try:
-                buttons.nth(i).click(timeout=CLICK_TIMEOUT_MS)
-            except Exception:
-                pass
-    except Exception:
-        pass
+        # Use JavaScript to click all "See more" buttons
+        script = """
+        () => {
+            let clicked = 0;
+            let allElements = document.querySelectorAll('*');
+            
+            for (let elem of allElements) {
+                const text = (elem.innerText || elem.textContent || '').trim();
+                
+                // Match exactly "See more" text
+                if (text === 'See more' || text === 'See more…' || text === '… See more') {
+                    try {
+                        if (elem.offsetHeight > 0) {  // Element is visible
+                            elem.click();
+                            clicked++;
+                        }
+                    } catch (e) {
+                        // Try parent
+                        try {
+                            if (elem.parentElement && elem.parentElement.offsetHeight > 0) {
+                                elem.parentElement.click();
+                                clicked++;
+                            }
+                        } catch (e2) {}
+                    }
+                }
+            }
+            return clicked;
+        }
+        """
+        
+        # Run multiple times to catch nested expansions
+        for attempt in range(3):
+            clicked = page.evaluate(script)
+            print(f"[DEBUG] Attempt {attempt+1}: Clicked {clicked} 'See more' elements")
+            
+            if clicked == 0:
+                break
+            
+            # Wait for content to load
+            page.wait_for_timeout(2000)
+                
+    except Exception as e:
+        print(f"[DEBUG] Error in expand_see_more: {e}")
 
 
 def warm_posts(page, limit: int = MAX_WARM_POSTS) -> None:
@@ -348,6 +386,9 @@ def main() -> int:
 
         expand_see_more(page)
         warm_posts(page)
+        
+        # Wait for expanded content to load before extracting
+        page.wait_for_timeout(3000)
 
         raw_posts = load_posts(page, args.scrolls, scroll_delay_ms)
         for data in raw_posts:
@@ -359,6 +400,27 @@ def main() -> int:
                     data["post_id"] = extract_post_id_from_urls(candidate_hrefs)
 
             data = ensure_required_fields(data, group_id, fill_value=MISSING_FIELD_VALUE)
+
+            # Extract phone numbers from post content
+            phone_numbers = []
+            phone_patterns = [
+                re.compile(r"\b(\d{10})\b"),  # 10-digit Indian format
+                re.compile(r"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}"),  # US/International
+                re.compile(r"\+\d{10,15}"),  # International with +
+                re.compile(r"contact\s*(?:no|number)\s*[:.]?\s*([\d\s.-]+)", re.IGNORECASE),
+            ]
+            
+            for field in (data.get("text", ""), data.get("raw_text", "")):
+                if field:
+                    for pattern in phone_patterns:
+                        matches = pattern.findall(field)
+                        if matches:
+                            if isinstance(matches, list):
+                                phone_numbers.extend([str(m).strip() for m in matches if m])
+            
+            # Remove duplicates, clean up
+            phone_numbers = list({re.sub(r'\s+', '', p) for p in phone_numbers if p.strip()})
+            data["phone_numbers"] = phone_numbers
 
             author = data.get("author") or ""
             text = data.get("text") or ""
