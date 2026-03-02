@@ -4,49 +4,8 @@ import hashlib
 import re
 from collections.abc import Iterable
 
-FACEBOOK_BASE = "https://www.facebook.com"
-
-
-class PostIdScore:
-    """Relative confidence scores for post ID extraction sources."""
-
-    story_fbid = 100
-    permalink = 90
-    posts = 80
-    pcb_set = 70
-    source_id = 60
-    fbid = 50
-    fallback = -1
-
-
-# Minimum length for keeping a line during cleanup.
-SINGLE_CHAR_LENGTH = 1
-
-# Output fields required for downstream processing.
-REQUIRED_FIELDS = [
-    "author",
-    "author_url",
-    "timestamp",
-    "post_id",
-    "post_url",
-    "text",
-    "raw_text",
-    "clean_text",
-]
-
-# Initial length used for tie-breaking URL selection.
-URL_LENGTH_FALLBACK = -1
-
-# Derived post IDs for when no permalink is available.
-DERIVED_POST_ID_PREFIX = "derived_"
-DERIVED_POST_ID_LENGTH = 12
-
-# Minimum token count for considering author text quality heuristics.
-MIN_AUTHOR_TOKEN_COUNT = 6
-# Ratio of single-character tokens that indicates garbled author text.
-MIN_SINGLE_CHAR_TOKEN_RATIO = 0.6
-# Minimum character length for a plausible author name.
-MIN_AUTHOR_LENGTH = 2
+from constants import *
+from fb_types import PostIdScore
 
 POST_ID_PATTERNS: list[tuple[re.Pattern[str], int]] = [
     (re.compile(r"story_fbid=(\d+)"), PostIdScore.story_fbid),
@@ -147,7 +106,13 @@ def clean_text(raw: str | None) -> str | None:
     """Remove boilerplate UI text from raw post content."""
     if not raw:
         return None
-    lines = [ln.strip() for ln in raw.splitlines()]
+    
+    text = raw
+    text = re.sub(r'[a-zA-Z]{2,}[0-9]+[a-zA-Z]+[0-9]+[a-zA-Z0-9]+', '', text)
+    text = text.replace('\u00a0', ' ').replace('\u200e', '').replace('\u200f', '')
+    text = re.sub(r'\s+', ' ', text)
+    
+    lines = [ln.strip() for ln in text.splitlines()]
     cleaned = []
     for ln in lines:
         if not ln:
@@ -175,6 +140,10 @@ def is_garbled_author(author: str | None) -> bool:
     trimmed = author.strip()
     if len(trimmed) < MIN_AUTHOR_LENGTH:
         return True
+    if len(trimmed) > 100:
+        return True
+    if any(domain in trimmed.lower() for domain in ['.com', '.net', '.org', 'contact no', 'contact number', 'whatsapp']):
+        return True
     if trimmed.startswith("#") and " " not in trimmed:
         return True
     tokens = [token for token in re.split(r"\s+", trimmed) if token]
@@ -188,6 +157,8 @@ def is_garbled_timestamp(timestamp: str | None) -> bool:
     """Detect timestamp strings that look like garbled single-character noise."""
     if not timestamp:
         return False
+    if len(timestamp) > 50:
+        return True
     tokens = [token for token in re.split(r"\s+", timestamp.strip()) if token]
     if len(tokens) < MIN_AUTHOR_TOKEN_COUNT:
         return False

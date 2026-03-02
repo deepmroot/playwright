@@ -9,56 +9,10 @@ from textwrap import dedent
 
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
-from fb_extract import ensure_required_fields, extract_post_id_from_urls, select_best_post_url
-
-# Default CLI values and environment paths.
-DEFAULT_GROUP_URL = "https://www.facebook.com/groups/462667276465477"
-DEFAULT_STORAGE_PATH = Path(".profiles/facebook/auth.json")
-DEFAULT_SCROLL_COUNT = 5
-DEFAULT_SCROLL_DELAY_SECONDS = 2.0
-DEFAULT_MAX_POSTS = 0
-
-# Default browser viewport dimensions.
-DEFAULT_VIEWPORT_WIDTH = 1280
-DEFAULT_VIEWPORT_HEIGHT = 800
-
-# Timing constants.
-MS_PER_SECOND = 1000
-NO_SCROLLS = 0
-MIN_SCROLL_ATTEMPTS = 1
-MAX_POSTS_NO_LIMIT = 0
-
-WAIT_AFTER_NAVIGATION_MS = 2000
-WAIT_FOR_FEED_TIMEOUT_MS = 20000
-CLICK_TIMEOUT_MS = 1000
-SCROLL_INTO_VIEW_TIMEOUT_MS = 2000
-HOVER_TIMEOUT_MS = 1000
-
-# DOM traversal and hydration limits.
-MAX_PARENT_TRAVERSAL = 10
-MAX_CANDIDATE_HREFS = 200
-MAX_EXPAND_BUTTONS = 50
-MAX_WARM_POSTS = 30
-WARM_POST_WAIT_MS = 150
-
-MISSING_FIELD_VALUE = "(missing)"
-
-CHROME_NO_SANDBOX_ARGS = ["--no-sandbox"]
-
-# Post payload returned from DOM evaluation before normalization.
-PostPayload = dict[str, str | None | list[str]]
-
-FEED_READY_SCRIPT = dedent(
-    """
-    () => {
-      const articles = document.querySelectorAll('div[role="article"]');
-      return Array.from(articles).some(a => {
-        const t = (a.innerText || '').trim();
-        return t && t.toLowerCase() !== 'loading...';
-      });
-    }
-    """
-).strip()
+from fb_extract import ensure_required_fields, extract_post_id_from_urls, select_best_post_url, PostIdScore
+from constants import *
+from fb_types import PostPayload
+from utils import FEED_READY_SCRIPT, extract_phone_numbers, expand_see_more, warm_posts
 
 
 def extract_posts_via_eval(page) -> list[PostPayload]:
@@ -244,75 +198,7 @@ def load_posts(page, scrolls: int, delay_ms: int) -> list[PostPayload]:
     return posts
 
 
-def expand_see_more(page) -> None:
-    """Expand truncated post bodies to reveal hidden phone numbers."""
-    print("[DEBUG] expand_see_more starting - clicking 'See more' to reveal hidden content")
-    
-    try:
-        # Use JavaScript to click all "See more" buttons
-        script = """
-        () => {
-            let clicked = 0;
-            let allElements = document.querySelectorAll('*');
-            
-            for (let elem of allElements) {
-                const text = (elem.innerText || elem.textContent || '').trim();
-                
-                // Match exactly "See more" text
-                if (text === 'See more' || text === 'See more…' || text === '… See more') {
-                    try {
-                        if (elem.offsetHeight > 0) {  // Element is visible
-                            elem.click();
-                            clicked++;
-                        }
-                    } catch (e) {
-                        // Try parent
-                        try {
-                            if (elem.parentElement && elem.parentElement.offsetHeight > 0) {
-                                elem.parentElement.click();
-                                clicked++;
-                            }
-                        } catch (e2) {}
-                    }
-                }
-            }
-            return clicked;
-        }
-        """
-        
-        # Run multiple times to catch nested expansions
-        for attempt in range(3):
-            clicked = page.evaluate(script)
-            print(f"[DEBUG] Attempt {attempt+1}: Clicked {clicked} 'See more' elements")
-            
-            if clicked == 0:
-                break
-            
-            # Wait for content to load
-            page.wait_for_timeout(2000)
-                
-    except Exception as e:
-        print(f"[DEBUG] Error in expand_see_more: {e}")
 
-
-def warm_posts(page, limit: int = MAX_WARM_POSTS) -> None:
-    """Hover and scroll posts into view to trigger DOM hydration."""
-    try:
-        articles = page.locator("div[role='article']")
-        count = min(articles.count(), limit)
-        for i in range(count):
-            item = articles.nth(i)
-            try:
-                item.scroll_into_view_if_needed(timeout=SCROLL_INTO_VIEW_TIMEOUT_MS)
-            except Exception:
-                pass
-            try:
-                item.hover(timeout=HOVER_TIMEOUT_MS)
-            except Exception:
-                pass
-            page.wait_for_timeout(WARM_POST_WAIT_MS)
-    except Exception:
-        pass
 
 
 def main() -> int:
@@ -401,26 +287,7 @@ def main() -> int:
 
             data = ensure_required_fields(data, group_id, fill_value=MISSING_FIELD_VALUE)
 
-            # Extract phone numbers from post content
-            phone_numbers = []
-            phone_patterns = [
-                re.compile(r"\b(\d{10})\b"),  # 10-digit Indian format
-                re.compile(r"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}"),  # US/International
-                re.compile(r"\+\d{10,15}"),  # International with +
-                re.compile(r"contact\s*(?:no|number)\s*[:.]?\s*([\d\s.-]+)", re.IGNORECASE),
-            ]
-            
-            for field in (data.get("text", ""), data.get("raw_text", "")):
-                if field:
-                    for pattern in phone_patterns:
-                        matches = pattern.findall(field)
-                        if matches:
-                            if isinstance(matches, list):
-                                phone_numbers.extend([str(m).strip() for m in matches if m])
-            
-            # Remove duplicates, clean up
-            phone_numbers = list({re.sub(r'\s+', '', p) for p in phone_numbers if p.strip()})
-            data["phone_numbers"] = phone_numbers
+            data["phone_numbers"] = extract_phone_numbers(data.get("text"), data.get("raw_text"))
 
             author = data.get("author") or ""
             text = data.get("text") or ""
@@ -436,7 +303,7 @@ def main() -> int:
         context.close()
         browser.close()
 
-    output = json.dumps({"count": len(results), "posts": results}, ensure_ascii=True, indent=2)
+    output = json.dumps({"count": len(results), "posts": results}, ensure_ascii=False, indent=2)
     if args.out:
         args.out.write_text(output, encoding="utf-8")
     else:
