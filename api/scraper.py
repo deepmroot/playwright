@@ -19,10 +19,13 @@ async def scrape_marketplace_listings(
     max_listings: int = 20,
     headless: bool = True,
 ) -> list[MarketplaceListing]:
-    """Scrape marketplace listings asynchronously."""
+    """Scrape marketplace listings with full details asynchronously."""
     
     if not storage_path.exists():
         raise FileNotFoundError(f"Storage state not found: {storage_path}")
+    
+    CONDITION_LABEL = "Tình trạng"
+    BRAND_LABEL = "Thương hiệu"
     
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=headless, args=CHROME_NO_SANDBOX_ARGS)
@@ -33,66 +36,186 @@ async def scrape_marketplace_listings(
             await page.goto(url, wait_until="domcontentloaded")
             await page.wait_for_timeout(3000)
             
+            # Scroll to load more listings
             for _ in range(3):
                 await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
                 await page.wait_for_timeout(2000)
             
-            script = dedent("""
-                () => {
-                  const listings = [];
-                  const links = Array.from(document.querySelectorAll('a[href*="/marketplace/item/"]'));
-                  
-                  for (const link of links) {
+            # Extract listing IDs from search page
+            listing_ids = await page.evaluate("""() => {
+                const links = Array.from(document.querySelectorAll('a[href*="/marketplace/item/"]'));
+                const ids = [];
+                for (const link of links) {
                     const href = link.getAttribute('href') || '';
                     const match = href.match(/\\/marketplace\\/item\\/(\\d+)/);
-                    if (!match) continue;
-                    
-                    const listingId = match[1];
-                    const allText = link.textContent || '';
-                    const lines = allText.split('\\n').map(l => l.trim()).filter(l => l);
-                    
-                    let title = '';
-                    let price = '';
-                    let location = '';
-                    
-                    for (const line of lines) {
-                      if (line.startsWith('₫') || line.startsWith('$')) {
-                        price = line;
-                      } else if (line.includes('Vietnam') || line.includes('City') || line.includes('Quận')) {
-                        location = line;
-                      } else if (line.length > 5 && !price && !title) {
-                        title = line;
-                      }
+                    if (match && !ids.includes(match[1])) {
+                        ids.push(match[1]);
                     }
-                    
-                    const img = link.querySelector('img');
-                    const imageUrl = img ? (img.src || '') : '';
-                    
-                    if (listingId) {
-                      listings.push({
-                        listing_id: listingId,
-                        title: title || 'Untitled',
-                        price: price,
-                        location: location,
-                        listing_url: `https://www.facebook.com/marketplace/item/${listingId}/`,
-                        image_url: imageUrl,
-                        images: imageUrl ? [imageUrl] : [],
-                        seller_name: '',
-                        seller_profile_url: '',
-                        description: '',
-                        condition: '',
-                        posted_date: '',
-                        category: ''
-                      });
-                    }
-                  }
-                  
-                  return listings;
                 }
-            """)
+                return ids.slice(0, 20);
+            }""")
             
-            result = await page.evaluate(script)
-            return result[:max_listings] if result else []
+            print(f"[INFO] Found {len(listing_ids)} listing IDs to scrape")
+            
+            # Navigate and scrape details for each listing
+            listings = []
+            for idx, listing_id in enumerate(listing_ids[:max_listings]):
+                print(f"[INFO] Scraping listing {idx+1}/{len(listing_ids[:max_listings])}: {listing_id}")
+                item_url = f"https://www.facebook.com/marketplace/item/{listing_id}/"
+                
+                try:
+                    await page.goto(item_url, wait_until="domcontentloaded", timeout=20000)
+                    await page.wait_for_timeout(1500)
+                    
+                    # Click "See more" buttons to expand content
+                    for attempt in range(3):
+                        see_more_count = await page.evaluate("""() => {
+                            const buttons = Array.from(document.querySelectorAll('button, [role="button"]'))
+                                .filter(btn => {
+                                    const text = btn.textContent.toLowerCase();
+                                    return text.includes('see more') || text.includes('xem thêm');
+                                });
+                            if (buttons.length > 0) {
+                                buttons[0].click();
+                            }
+                            return buttons.length;
+                        }""")
+                        await page.wait_for_timeout(500)
+                        if see_more_count == 0:
+                            break
+                    
+                    # Extract listing details
+                    script = dedent(f"""
+                        () => {{
+                          const url = window.location.href;
+                          const match = url.match(/\\/marketplace\\/item\\/(\\d+)/);
+                          if (!match) return null;
+                          
+                          const listingId = match[1];
+                          
+                          // Title
+                          const h1 = document.querySelector('h1');
+                          const title = h1 ? h1.textContent.trim() : '';
+                          
+                          // Extract all text for parsing
+                          const allSpans = Array.from(document.querySelectorAll('span'));
+                          const textNodes = allSpans.map(span => span.textContent.trim()).filter(t => t);
+                          
+                          // Description - find longest paragraph-like text
+                          let description = '';
+                          const descCandidates = textNodes
+                            .filter(t => t.length > 30 && t.length < 2000)
+                            .filter(t => !t.includes('Người bán') && !t.includes('Seller'))
+                            .filter(t => !t.match(/[\\d.,]+\\s*(?:đ|₫|\\$)/))
+                            .filter(t => !t.includes('Tình trạng') && !t.includes('Thương hiệu'))
+                            .filter(t => !t.includes('Miễn phí') && t.length > 50);
+                          if (descCandidates.length > 0) {{
+                            description = descCandidates[0];
+                          }}
+                          
+                          // Price
+                          let price = '';
+                          for (const node of textNodes) {{
+                            if (node.includes('Miễn phí') || node.includes('Free')) {{
+                              price = 'Free';
+                              break;
+                            }}
+                            if (node.match(/[\\d.,]+\\s*(?:đ|₫|\\$)/) && !price) {{
+                              price = node;
+                              break;
+                            }}
+                          }}
+                          if (!price) price = 'Free';
+                          
+                          // Location
+                          let location = '';
+                          for (const node of textNodes) {{
+                            if (node.includes('Vietnam') || node.includes('Hồ Chí Minh') || node.includes('Quận')) {{
+                              location = node;
+                              break;
+                            }}
+                          }}
+                          
+                          // Condition
+                          let condition = '';
+                          const condIdx = textNodes.findIndex(n => n === '{CONDITION_LABEL}');
+                          if (condIdx >= 0) {{
+                            for (let i = condIdx + 1; i < textNodes.length; i++) {{
+                              if (textNodes[i] && textNodes[i] !== '{CONDITION_LABEL}') {{
+                                condition = textNodes[i];
+                                break;
+                              }}
+                            }}
+                          }}
+                          
+                          // Category
+                          let category = '';
+                          const catIdx = textNodes.findIndex(n => n === '{BRAND_LABEL}');
+                          if (catIdx >= 0) {{
+                            for (let i = catIdx + 1; i < textNodes.length; i++) {{
+                              if (textNodes[i] && textNodes[i] !== '{BRAND_LABEL}') {{
+                                category = textNodes[i];
+                                break;
+                              }}
+                            }}
+                          }}
+                          
+                          // Seller info
+                          const allLinks = Array.from(document.querySelectorAll('a[href]'));
+                          const sellerLink = allLinks.find(a => {{
+                            const href = a.getAttribute('href') || '';
+                            const text = a.textContent.trim();
+                            return text.length > 0 && text.length < 50 && 
+                              (href.includes('/marketplace/profile/') || href.includes('profile.php'));
+                          }});
+                          
+                          const sellerName = sellerLink ? sellerLink.textContent.trim() : '';
+                          const sellerProfileUrl = sellerLink ? sellerLink.getAttribute('href') : '';
+                          
+                          // Seller join date
+                          let sellerJoinDate = '';
+                          if (sellerLink) {{
+                            const section = sellerLink.closest('div');
+                            if (section) {{
+                              const joinMatch = section.textContent.match(/(?:Joined\\s+(?:Facebook\\s+)?(?:in\\s+)?)(\\d{{4}}|\\w+\\s+\\d{{4}}|\\d+\\s+\\w+\\s+ago)/i);
+                              if (joinMatch) {{
+                                sellerJoinDate = joinMatch[1].trim();
+                              }}
+                            }}
+                          }}
+                          
+                          // Images
+                          const images = Array.from(document.querySelectorAll('img[alt*="Product"]'))
+                            .map(img => img.src || img.getAttribute('src'))
+                            .filter(src => src && src.includes('scontent'));
+                          
+                          return {{
+                            listing_id: listingId,
+                            title: title || 'Untitled',
+                            price: price,
+                            location: location,
+                            listing_url: url,
+                            image_url: images[0] || '',
+                            images: images,
+                            seller_name: sellerName,
+                            seller_profile_url: sellerProfileUrl ? `https://www.facebook.com${{sellerProfileUrl}}` : '',
+                            seller_joined: sellerJoinDate,
+                            description: description,
+                            condition: condition,
+                            posted_date: '',
+                            category: category
+                          }};
+                        }}
+                    """)
+                    
+                    listing_data = await page.evaluate(script)
+                    if listing_data:
+                        listings.append(listing_data)
+                        
+                except Exception as e:
+                    print(f"[ERROR] Failed to scrape {listing_id}: {e}")
+            
+            return listings
             
         finally:
             await context.close()
@@ -121,20 +244,49 @@ async def scrape_marketplace_item(
         page = await context.new_page()
         
         try:
-            await page.goto(url, wait_until="networkidle")  # Wait for network to be idle
+            await page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            await page.wait_for_timeout(2000)  # Brief pause for content rendering
             
             # Wait for the listing content to load
             try:
                 await page.wait_for_selector("h1", timeout=10000)
-                await page.wait_for_timeout(3000)
             except Exception as e:
-                print(f"[ERROR] Timeout waiting for listing: {e}")
+                print(f"[DEBUG] h1 not found, continuing anyway: {e}")
             
-            # Check if we're on the listing page or login page
-            current_url = page.url
-            if "/login" in current_url or "checkpoint" in current_url:
-                print(f"[ERROR] Redirected to login/checkpoint: {current_url}")
-                return None
+            # Wait longer for dynamic content to load
+            for _ in range(5):
+                await page.evaluate("window.scrollTo(0, 0)")
+                await page.wait_for_timeout(800)
+            
+            # Click all "See more" buttons to expand full description
+            print("[INFO] Clicking 'See more' buttons to expand content...")
+            clicked_count = 0
+            for attempt in range(5):  # Try multiple times to click all "See more" buttons
+                see_more_buttons = await page.evaluate("""() => {
+                    const buttons = Array.from(document.querySelectorAll('button, [role="button"]'))
+                        .filter(btn => {
+                            const text = btn.textContent.toLowerCase();
+                            return text.includes('see more') || text.includes('xem thêm');
+                        });
+                    return buttons.length;
+                }""")
+                
+                if see_more_buttons == 0:
+                    break
+                
+                await page.evaluate("""() => {
+                    const btn = Array.from(document.querySelectorAll('button, [role="button"]'))
+                        .find(btn => {
+                            const text = btn.textContent.toLowerCase();
+                            return text.includes('see more') || text.includes('xem thêm');
+                        });
+                    if (btn) btn.click();
+                }""")
+                clicked_count += 1
+                await page.wait_for_timeout(500)
+            
+            print(f"[INFO] Clicked {clicked_count} 'See more' buttons")
+            await page.wait_for_timeout(2000)
             
             # Debug: Save screenshot
             await page.screenshot(path="debug_marketplace.png", full_page=True)
@@ -147,162 +299,123 @@ async def scrape_marketplace_item(
                   
                   const listingId = match[1];
                   
-                  // Extract all text nodes with structure
-                  const allSpans = Array.from(document.querySelectorAll('span.x193iq5w'));
-                  const textNodes = allSpans.map(span => ({{
-                    text: span.textContent.trim(),
-                    classes: span.className
-                  }}));
+                  // Find the main marketplace item container
+                  let itemContainer = document.querySelector('[data-testid*="marketplace"]') ||
+                                      document.querySelector('main') ||
+                                      document.querySelector('[role="main"]') ||
+                                      document.body;
                   
-                  // Find indices of our labels
-                  const conditionIndex = textNodes.findIndex(n => n.text === '{CONDITION_LABEL}');
-                  const brandIndex = textNodes.findIndex(n => n.text === '{BRAND_LABEL}');
-                  
-                  // Title
-                  const h1 = document.querySelector('h1');
-                  const title = h1 ? h1.textContent.trim() : '';
-                  
-                  // Extract field after label helper - skip duplicate labels
-                  const getFieldAfterLabel = (label) => {{
-                    const idx = textNodes.findIndex(n => n.text === label);
-                    if (idx >= 0) {{
-                      // Skip duplicates - find first different text
-                      for (let i = idx + 1; i < textNodes.length; i++) {{
-                        if (textNodes[i].text !== label && textNodes[i].text !== '') {{
-                          return textNodes[i].text;
-                        }}
-                      }}
-                    }}
-                    return '';
-                  }};
-                  
-                  // Condition: after "Tình trạng" label
-                  const conditionValue = getFieldAfterLabel('{CONDITION_LABEL}');
-                  
-                  // Brand: after "Thương hiệu" label
-                  const brandValue = getFieldAfterLabel('{BRAND_LABEL}');
-                  
-                  // Description: span with x1lliih class
-                  let description = '';
-                  const descSpan = document.querySelector('span.x1lliih');
-                  if (descSpan) {{
-                    description = descSpan.textContent.trim();
-                  }}
-                  
-                  // Fallback: Find longest text in spans (likely description)
-                  if (!description) {{
-                    const longTexts = textNodes
-                      .filter(n => n.text.length > 50)
-                      .sort((a, b) => b.text.length - a.text.length);
-                    if (longTexts.length > 0) {{
-                      description = longTexts[0].text;
-                    }}
-                  }}
-                  
-                  // Price: Look for "Miễn phí" or currency
-                  let price = '';
-                  const pricePattern = /[\\d.,]+\\s*(?:đ|₫|\\$|USD|VND)/i;
-                  
-                  // Check for free first (higher priority)
-                  for (const node of textNodes) {{
-                    const text = node.text.toLowerCase();
-                    if (text === 'miễn phí' || text === 'free' || text.includes('miễn phí')) {{
-                      price = 'Free';
-                      break;
-                    }}
-                  }}
-                  
-                  // If not free, look for price
-                  if (!price) {{
-                    // Search all text nodes for valid prices
-                    for (const node of textNodes) {{
-                      if (node.text.match(pricePattern)) {{
-                        const match = node.text.match(pricePattern)[0];
-                        // Skip "1 ₫" or "1 đ" placeholder
-                        const normalized = match.replace(/\\s+/g, ' ').trim();
-                        if (normalized !== '1 ₫' && normalized !== '1 đ' && !normalized.startsWith('1₫')) {{
-                          price = match;
+                  // Title - look for h1 or first large heading
+                  let title = '';
+                  const h1 = itemContainer.querySelector('h1');
+                  if (h1) {{
+                    title = h1.textContent.trim();
+                  }} else {{
+                    // Fallback: find first large text
+                    const headings = itemContainer.querySelectorAll('h1, h2, [class*="heading"], [class*="title"]');
+                    if (headings.length > 0) {{
+                      for (const h of headings) {{
+                        const text = h.textContent.trim();
+                        if (text.length > 5 && text.length < 200 && text !== 'Notifications') {{
+                          title = text;
                           break;
                         }}
                       }}
                     }}
                   }}
                   
-                  // Default to Free if no valid price found or only found placeholder
-                  if (!price || price === '1 ₫' || price === '1 đ') {{
-                    price = 'Free';
-                  }}
+                  // Get all text from the container for field extraction
+                  const allText = itemContainer.textContent;
+                  const lines = allText.split('\\n').map(l => l.trim()).filter(l => l);
                   
-                  // Location
-                  let location = '';
-                  for (const node of textNodes) {{
-                    if (node.text.includes('Vietnam') || node.text.includes('Hồ Chí Minh') || node.text.includes('Quận')) {{
-                      location = node.text;
-                      break;
+                  // Description - find longest block that looks like product description
+                  let description = '';
+                  const descLines = lines.filter(l => 
+                    l.length > 50 && l.length < 3000 &&
+                    !l.includes('Người bán') && !l.includes('Seller') &&
+                    !l.toLowerCase().includes('facebook') &&
+                    !l.toLowerCase().includes('notifications') &&
+                    !l.match(/^[₫$\\d,.\s]+$/)  // not just prices
+                  );
+                  if (descLines.length > 0) {{
+                    // Pick the LONGEST description candidate (not the first)
+                    description = descLines.reduce((a, b) => a.length > b.length ? a : b, '');
+                    // If it's still the title, try to find a longer one
+                    if (description === title && descLines.length > 1) {{
+                      description = descLines.slice(1).reduce((a, b) => a.length > b.length ? a : b, '');
                     }}
                   }}
                   
-                  // Seller - try all profile link patterns
-                  const allLinks = Array.from(document.querySelectorAll('a[href]'));
-                  let sellerLink = allLinks.find(a => {{
-                    const href = a.getAttribute('href') || '';
-                    const text = a.textContent.trim();
-                    // Must have text and be a profile link
-                    return text.length > 0 && text.length < 100 && (
-                      href.includes('/marketplace/profile/') || 
-                      href.includes('/user/') || 
-                      (href.includes('profile.php') && href.includes('id='))
-                    );
-                  }});
-                  
-                  // Fallback: Look for links near "Người bán" or seller section
-                  if (!sellerLink) {{
-                    const sellerSection = Array.from(document.querySelectorAll('span'))
-                      .find(s => s.textContent.includes('Người bán') || s.textContent.includes('Seller'));
-                    if (sellerSection) {{
-                      const nearbyLinks = sellerSection.closest('div')?.querySelectorAll('a[href]');
-                      if (nearbyLinks && nearbyLinks.length > 0) {{
-                        sellerLink = nearbyLinks[0];
+                  // Price
+                  let price = '';
+                  for (const line of lines) {{
+                    if (line.match(/[\\d.,]+\\s*[₫$]/)) {{
+                      // Found a price-like string
+                      const match = line.match(/([₫$]?[\\d.,]+\\s*[₫$]?)/);
+                      if (match && match[1].length > 0) {{
+                        price = line.substring(0, 50);  // Get context around price
+                        break;
                       }}
                     }}
                   }}
                   
-                  const sellerName = sellerLink ? sellerLink.textContent.trim() : '';
-                  const sellerProfileUrl = sellerLink ? sellerLink.getAttribute('href') : '';
-                  
-                  // Images
-                  const images = Array.from(document.querySelectorAll('img[alt*="Product photo"]'))
-                    .map(img => img.src || img.getAttribute('src'))
-                    .filter(src => src);
-                  
-                  // Try alternate image selector
-                  if (images.length === 0) {{
-                    const allImages = Array.from(document.querySelectorAll('img[src*="scontent"]'))
-                      .map(img => img.src)
-                      .filter(src => src && !src.includes('emoji'));
-                    images.push(...allImages.slice(0, 5));
+                  // Location
+                  let location = '';
+                  for (const line of lines) {{
+                    if (line.includes('Vietnam') || line.includes('Hồ Chí Minh') || 
+                        line.includes('Quận') || line.includes('Listed in')) {{
+                      location = line;
+                      break;
+                    }}
                   }}
                   
-                  // DEBUG: Sample around condition
-                  const debugSample = conditionIndex >= 0 ? 
-                    textNodes.slice(Math.max(0, conditionIndex - 2), conditionIndex + 5).map(n => n.text) :
-                    [];
+                  // Condition
+                  let condition = '';
+                  const condIDX = lines.findIndex(l => l === '{CONDITION_LABEL}' || l.includes('Tình trạng'));
+                  if (condIDX >= 0 && condIDX + 1 < lines.length) {{
+                    condition = lines[condIDX + 1];
+                  }}
+                  
+                  // Category/Brand
+                  let category = '';
+                  const catIDX = lines.findIndex(l => l === '{BRAND_LABEL}' || l.includes('Thương hiệu'));
+                  if (catIDX >= 0 && catIDX + 1 < lines.length) {{
+                    category = lines[catIDX + 1];
+                  }}
+                  
+                  // Seller info
+                  const sellerLinks = Array.from(itemContainer.querySelectorAll('a[href]'))
+                    .filter(a => {{
+                      const href = a.getAttribute('href') || '';
+                      const text = a.textContent.trim();
+                      return (href.includes('/marketplace/profile/') || href.includes('profile.php?id')) &&
+                             text.length > 2 && text.length < 50;
+                    }});
+                  
+                  const sellerName = sellerLinks.length > 0 ? sellerLinks[0].textContent.trim() : '';
+                  const sellerProfileUrl = sellerLinks.length > 0 ? sellerLinks[0].getAttribute('href') : '';
+                  
+                  // Seller join date
+                  let sellerJoinDate = '';
+                  if (sellerLinks.length > 0) {{
+                    const section = sellerLinks[0].closest('div');
+                    if (section) {{
+                      const joinMatch = section.textContent.match(/(?:Joined\\s+(?:Facebook\\s+)?(?:in\\s+)?)(\\d{{4}}|\\w+\\s+\\d{{4}}|\\d+\\s+\\w+\\s+ago)/i);
+                      if (joinMatch) {{
+                        sellerJoinDate = joinMatch[1].trim();
+                      }}
+                    }}
+                  }}
+                  
+                  // Images
+                  const images = Array.from(itemContainer.querySelectorAll('img'))
+                    .map(img => img.src || img.getAttribute('src'))
+                    .filter(src => src && (src.includes('scontent') || src.includes('fbcdn')))
+                    .slice(0, 10);
                   
                   return {{
-                    _debug: {{
-                      totalSpans: textNodes.length,
-                      conditionIndex,
-                      brandIndex,
-                      sample: debugSample,
-                      hasDescSpan: !!descSpan,
-                      descSpanCount: document.querySelectorAll('span.x1lliih').length,
-                      hasSellerLink: !!sellerLink,
-                      imageCount: images.length,
-                      longTextCount: textNodes.filter(n => n.text.length > 50).length,
-                      allLinksCount: allLinks.length
-                    }},
                     listing_id: listingId,
-                    title: title,
+                    title: title || 'Untitled',
                     price: price,
                     location: location,
                     listing_url: url,
@@ -310,10 +423,11 @@ async def scrape_marketplace_item(
                     images: images,
                     seller_name: sellerName,
                     seller_profile_url: sellerProfileUrl ? `https://www.facebook.com${{sellerProfileUrl}}` : '',
+                    seller_joined: sellerJoinDate,
                     description: description,
-                    condition: conditionValue,
+                    condition: condition,
                     posted_date: '',
-                    category: brandValue
+                    category: category
                   }};
                 }}
             """)
