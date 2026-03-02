@@ -1,249 +1,207 @@
-# Facebook Group Scraper with Playwright
+# Facebook Automation API
 
-A Python-based Facebook group scraper that extracts posts, author information, and phone numbers from Facebook groups using Playwright browser automation.
+FastAPI service for Facebook automation with Playwright - group scraping, marketplace search, and messaging.
 
 ## Features
 
-- 🔐 **Authenticated Scraping**: Uses Facebook session authentication to access private groups
-- 📝 **Post Extraction**: Extracts author, timestamp, post text, and URLs from group posts
-- 📱 **Phone Number Detection**: Automatically extracts phone numbers from post content including:
-  - 10-digit Indian format numbers
-  - US/International formatted numbers
-  - WhatsApp/International numbers with `+` prefix
-  - Contact label patterns like "Contact No.", "Contact Number", etc.
-- 🔄 **See More Expansion**: Automatically clicks "See more" buttons to reveal hidden post content
-- 📊 **JSON Output**: Returns structured JSON with all extracted data
-- ⚙️ **Configurable**: Supports custom scrolling, post limits, and group URLs
+- 🔐 **Session Management**: Multi-workspace authentication with persistent sessions
+- 📝 **Group Scraping**: Extract posts with phone number detection
+- 🛒 **Marketplace Search**: Search by query, location, price, condition
+- 📦 **Listing Details**: Get detailed marketplace item information
+- 💬 **Messaging**: Send messages to sellers via GraphQL
+- 🌐 **REST API**: FastAPI endpoints with Pydantic validation
+- 🐳 **Docker Ready**: Containerized deployment with nginx proxy
 
-## Prerequisites
+## Quick Start
 
-- Python 3.8+
-- Playwright
-- A Facebook account with access to the target group
-
-## Installation
-
-1. **Clone the repository**:
+### 1. Install Dependencies
 ```bash
-git clone https://github.com/matthewdonsemail-lab/facebook_playwright.git
-cd facebook_playwright
-```
-
-2. **Create and activate virtual environment**:
-```bash
-python -m venv venv
-.\venv\Scripts\Activate.ps1  # On Windows
-source venv/bin/activate      # On macOS/Linux
-```
-
-3. **Install dependencies**:
-```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+playwright install chromium
 ```
 
-4. **Install Playwright browsers**:
-```bash
-python -m playwright install
-```
-
-## Setup: Getting Facebook Authentication
-
-Before running the scraper, you need to authenticate with Facebook.
-
-### Step 1: Create Authentication Session
+### 2. Create Authentication Session
 ```bash
 python save_fb_auth.py
+# Opens browser - login manually, session saved to .profiles/facebook/
 ```
 
-This will:
-- Open Firefox browser to Facebook login
-- Wait for you to manually log in
-- Save your session to `.profiles/facebook/auth.json`
-
-**Important**: Keep the `.profiles/facebook/auth.json` file safe - it contains your session credentials.
-
-### Step 2: Run the Scraper
-
+### 3. Start API Server
 ```bash
-python scrape_group.py [OPTIONS]
+./start.sh
+# or
+python -m uvicorn api.main:app --host 0.0.0.0 --port 8887
 ```
 
-## Usage
-
-### Basic Usage (Default Group)
+### 4. Test Endpoints
 ```bash
-python scrape_group.py
-```
-Scrapes the default group (configured in the script) with default settings.
+# Health check
+curl http://localhost:8887/health
 
-### Custom Group URL
-```bash
-python scrape_group.py --url "https://www.facebook.com/groups/YOUR_GROUP_ID"
-```
+# Scrape group
+curl -X POST http://localhost:8887/api/scrape/group \
+  -H "Content-Type: application/json" \
+  -d '{"group_url": "https://www.facebook.com/groups/123456", "max_posts": 10}'
 
-### Limit Number of Posts
-```bash
-python scrape_group.py --max-posts 20
-```
-
-### Custom Scroll Settings
-```bash
-python scrape_group.py --scrolls 10 --scroll-delay 2.5
+# Search marketplace
+curl -X POST http://localhost:8887/api/scrape/marketplace/search \
+  -H "Content-Type: application/json" \
+  -d '{"query": "iphone", "location": "hochiminhcity", "max_listings": 5}'
 ```
 
-### Headless Mode (No Browser Window)
-```bash
-python scrape_group.py --headless
-```
+## API Endpoints
 
-### Complete Example
-```bash
-python scrape_group.py --url "https://www.facebook.com/groups/YOUR_GROUP_ID" --max-posts 50 --scrolls 5 --scroll-delay 2 --headless
-```
-
-## Command Line Options
-
-| Option | Default | Description |
-|--------|---------|-------------|
-| `--url` | Default group ID | Facebook group URL to scrape |
-| `--max-posts` | 0 (all) | Maximum number of posts to extract |
-| `--scrolls` | 5 | Number of scroll actions to perform |
-| `--scroll-delay` | 2.0 | Delay between scrolls in seconds |
-| `--headless` | False | Run browser in headless mode (no window) |
-
-## Output Format
-
-The scraper outputs a JSON file with the following structure:
-
+### Group Scraping
+**POST** `/api/scrape/group`
 ```json
 {
-  "count": 5,
-  "posts": [
-    {
-      "author": "John Doe",
-      "author_url": "https://www.facebook.com/profile.php?id=123456",
-      "timestamp": "2 hours ago",
-      "post_id": "unique_post_id",
-      "post_url": "https://www.facebook.com/groups/xxx/permalink/yyy/",
-      "text": "Post content here",
-      "raw_text": "Raw content with extra metadata",
-      "clean_text": "Processed clean text",
-      "phone_numbers": [
-        "9876543210",
-        "+1-555-0123"
-      ]
-    }
-  ]
+  "group_url": "https://www.facebook.com/groups/123456",
+  "max_posts": 50,
+  "scrolls": 5,
+  "scroll_delay": 2.0,
+  "session_id": "default"
 }
 ```
 
-### Field Descriptions
-
-- **author**: Name of the post author
-- **author_url**: Link to author's profile
-- **timestamp**: When the post was created or shared
-- **post_id**: Unique identifier for the post
-- **post_url**: Direct link to the post
-- **text**: Main post content
-- **raw_text**: Text content with metadata
-- **clean_text**: Cleaned and processed text
-- **phone_numbers**: Array of detected phone numbers in the post
-
-## Phone Number Detection
-
-The scraper uses multiple regex patterns to detect phone numbers:
-
-1. **10-digit format**: `1234567890`
-2. **US/International**: `(555) 123-4567` or `555.123.4567`
-3. **WhatsApp/International**: `+18005551234`
-4. **Contact labels**: Detects "Contact No.", "Contact Number", "Contact Us", etc.
-
-Both visible and hidden (behind "See more" buttons) numbers are extracted.
-
-## Features in Detail
-
-### "See More" Button Handling
-The scraper automatically detects and clicks "See more" buttons to reveal truncated post content. This ensures that phone numbers hidden in long posts are extracted.
-
-The process:
-1. Clicks visible "See more" elements
-2. Waits for DOM updates (3000ms)
-3. Re-extracts posts to capture newly revealed content
-4. Runs up to 3 attempts to catch all "See more" buttons
-
-### Deduplication
-The scraper automatically removes duplicate posts based on:
-- Post URL (preferred)
-- Author name combined with post text (fallback)
-
-## Troubleshooting
-
-### "Target page closed" Error
-This usually means the session authentication failed or the browser was closed. Make sure:
-1. You've run `save_fb_auth.py` to create the authentication session
-2. The `.profiles/facebook/auth.json` file exists and is valid
-3. Your authentication session hasn't expired
-
-### No Posts Found
-- Check that the group URL is correct and accessible
-- Ensure you're a member of the group
-- Try increasing the `--scrolls` parameter
-
-### Phone Numbers Not Detected
-- The post might not contain phone numbers
-- Some formats might need additional regex patterns
-- Check the raw_text field to verify the number format
-
-### Authentication Session Expired
-Run `save_fb_auth.py` again to create a fresh authentication session.
-
-## Project Structure
-
-```
-facebook_playwright/
-├── scrape_group.py           # Main scraper script
-├── fb_extract.py             # Post extraction utilities
-├── save_fb_auth.py           # Authentication setup script
-├── requirements.txt          # Python dependencies
-├── README.md                 # This file
-└── .profiles/
-    └── facebook/
-        └── auth.json         # Saved Facebook session (auto-created)
+### Marketplace Search
+**POST** `/api/scrape/marketplace/search`
+```json
+{
+  "query": "iphone 14 pro",
+  "location": "hochiminhcity",
+  "max_listings": 20,
+  "min_price": 5000000,
+  "max_price": 15000000,
+  "condition": "used"
+}
 ```
 
-## Performance Tips
+### Marketplace Browse
+**POST** `/api/scrape/marketplace`
+```json
+{
+  "url": "https://www.facebook.com/marketplace",
+  "max_listings": 20
+}
+```
 
-1. **Use headless mode** for faster execution: `--headless`
-2. **Reduce scroll delay** if posts load quickly: `--scroll-delay 1`
-3. **Set max-posts limit** to avoid long runs: `--max-posts 50`
-4. **Run during off-peak hours** for faster page loads
+### Listing Details
+**POST** `/api/scrape/marketplace/item`
+```json
+{
+  "listing_id": "1666159398082051",
+  "workspace_id": "default"
+}
+```
 
-## Important Notes
+### Session Management
+- **POST** `/api/sessions/login` - Login with email/password
+- **POST** `/api/sessions/create` - Create session from profile
+- **GET** `/api/sessions/{session_id}` - Get session details
 
-⚠️ **Legal & Ethical Considerations**:
+### Messaging
+**POST** `/api/messaging/send`
+```json
+{
+  "listing_url": "https://www.facebook.com/marketplace/item/123/",
+  "message": "Is this still available?"
+}
+```
+
+## Docker Deployment
+
+```bash
+docker-compose up -d
+```
+
+Service available at `http://localhost:8887` or via nginx proxy at `/facebook/`
+
+## CLI Tools
+
+### Group Scraper
+```bash
+python scrape_group.py --url "https://www.facebook.com/groups/123" --max-posts 50 --headless
+```
+
+### Marketplace Scraper
+```bash
+python scrape_marketplace.py --url "https://www.facebook.com/marketplace" --max-listings 20
+```
+
+## Documentation
+
+- **SERVICE_OVERVIEW.md** - Complete technical documentation
+- **MARKETPLACE_API.md** - Marketplace endpoint details
+- **TEST_LOGIN.md** - Authentication setup guide
+
+## Architecture
+
+```
+FastAPI (port 8887)
+    ↓
+Playwright Browser Automation
+    ↓
+Facebook (Groups, Marketplace, Messaging)
+    ↓
+Session Storage (.profiles/facebook/)
+    ↓
+JSON Responses
+```
+
+## Tech Stack
+
+- **FastAPI** - REST API framework
+- **Playwright** - Browser automation (Chromium)
+- **Pydantic** - Request/response validation
+- **Uvicorn** - ASGI server
+- **Python 3.12**
+
+## File Structure
+
+```
+facebook/
+├── api/                     # FastAPI application
+│   ├── main.py             # 9 REST endpoints
+│   ├── scraper.py          # Async Playwright scrapers
+│   ├── types.py            # Pydantic models
+│   ├── login.py            # Authentication
+│   ├── messaging.py        # GraphQL messaging
+│   └── session_manager.py  # Session lifecycle
+├── tests/                   # Test suite
+├── .profiles/facebook/      # Browser profiles & auth
+├── sessions/                # Session metadata
+├── scrape_group.py         # CLI group scraper
+├── scrape_marketplace.py   # CLI marketplace scraper
+├── save_fb_auth.py         # Auth setup tool
+└── start.sh                # Service startup
+```
+
+## Security
+
+⚠️ **Important:**
+- `.profiles/` contains sensitive session data - never commit to git
+- Use environment variables for credentials
+- Rotate sessions regularly
 - Respect Facebook's Terms of Service
-- Only scrape groups you have access to
-- Use extracted data responsibly
-- Don't scrape personal information for unauthorized purposes
-- Contact information should only be used with proper consent
+- Only scrape data you have permission to access
 
-## Requirements
+## Known Issues
 
-See `requirements.txt` for full list of dependencies:
-- playwright
-- Additional dependencies as needed
+- Marketplace title/price parsing can be inconsistent
+- Sessions expire and require re-authentication
+- No built-in rate limiting (Facebook may block aggressive scraping)
+- Playwright browsers consume significant memory
 
-## Contributing
+## Future Improvements
 
-Pull requests are welcome! For major changes, please open an issue first to discuss what you would like to change.
-
-## License
-
-MIT License - See LICENSE file for details
-
-## Support
-
-For issues, questions, or feature requests, please open an issue on GitHub or contact the maintainers.
+- Better marketplace text extraction
+- Auto-refresh expired sessions
+- Retry logic for failed requests
+- Browser connection pooling
+- Comment scraping
+- Image/video download
 
 ---
 
