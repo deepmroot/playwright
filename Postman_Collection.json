@@ -1,0 +1,417 @@
+{
+  "info": {
+    "name": "Facebook Playwright API - Complete",
+    "description": "REST API for scraping Facebook groups/marketplace and sending messages via GraphQL. Port: 8888",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_postman_id": "facebook-playwright-api-v2",
+    "version": "2.0.0"
+  },
+  "item": [
+    {
+      "name": "Health & Status",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8887/health",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["health"]
+            },
+            "description": "Check if API server is running and healthy"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Group Scraping",
+      "item": [
+        {
+          "name": "Scrape Group - Basic",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"group_url\": \"https://www.facebook.com/groups/462667276465477\",\n  \"max_posts\": 10,\n  \"scrolls\": 3,\n  \"scroll_delay\": 2.0\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8887/api/scrape/group",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["api", "scrape", "group"]
+            },
+            "description": "Scrape posts from a Facebook group with basic settings"
+          },
+          "response": []
+        },
+        {
+          "name": "Scrape Group - Max Posts",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"group_url\": \"https://www.facebook.com/groups/462667276465477\",\n  \"max_posts\": 50,\n  \"scrolls\": 5,\n  \"scroll_delay\": 1.5,\n  \"session_id\": \"default\"\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8887/api/scrape/group",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["api", "scrape", "group"]
+            },
+            "description": "Scrape more posts with longer scroll"
+          },
+          "response": []
+        },
+        {
+          "name": "Scrape Group - Phone Numbers Focus",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"group_url\": \"https://www.facebook.com/groups/462667276465477\",\n  \"max_posts\": 100,\n  \"scrolls\": 10,\n  \"scroll_delay\": 2.0,\n  \"extract_phone_numbers\": true\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8887/api/scrape/group",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["api", "scrape", "group"]
+            },
+            "description": "Scrape group posts with emphasis on phone number extraction"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Marketplace Scraping",
+      "item": [
+        {
+          "name": "Scrape Marketplace Listing",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listing_url\": \"https://www.facebook.com/marketplace/item/123456789\",\n  \"session_id\": \"default\"\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8887/api/scrape/marketplace",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["api", "scrape", "marketplace"]
+            },
+            "description": "Get detailed information about a specific marketplace listing"
+          },
+          "response": []
+        },
+        {
+          "name": "Browse Marketplace URL",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://www.facebook.com/marketplace/your-area/search/?query=electronics\",\n  \"max_listings\": 50,\n  \"session_id\": \"default\"\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8887/api/scrape/marketplace/browse",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["api", "scrape", "marketplace", "browse"]
+            },
+            "description": "Browse and scrape multiple marketplace listings from a URL"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Marketplace Search",
+      "item": [
+        {
+          "name": "Search by Query",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8887/api/search/marketplace?query=iphone&location=new+york&max_results=20",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["api", "search", "marketplace"],
+              "query": [
+                {
+                  "key": "query",
+                  "value": "iphone"
+                },
+                {
+                  "key": "location",
+                  "value": "new york"
+                },
+                {
+                  "key": "max_results",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Search marketplace by query and location"
+          },
+          "response": []
+        },
+        {
+          "name": "Search with Filters",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8887/api/search/marketplace?query=laptop&min_price=500&max_price=2000&condition=good&location=california",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["api", "search", "marketplace"],
+              "query": [
+                {
+                  "key": "query",
+                  "value": "laptop"
+                },
+                {
+                  "key": "min_price",
+                  "value": "500"
+                },
+                {
+                  "key": "max_price",
+                  "value": "2000"
+                },
+                {
+                  "key": "condition",
+                  "value": "good"
+                },
+                {
+                  "key": "location",
+                  "value": "california"
+                }
+              ]
+            },
+            "description": "Search with price range and condition filters"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "💬 Messaging (GraphQL)",
+      "item": [
+        {
+          "name": "Send Message - Simple",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listing_url\": \"https://www.facebook.com/marketplace/item/1666159398082051/\",\n  \"message\": \"Hi, is this still available?\"\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8888/api/messaging/send?session_id=default",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8888",
+              "path": ["api", "messaging", "send"],
+              "query": [
+                {
+                  "key": "session_id",
+                  "value": "default"
+                }
+              ]
+            },
+            "description": "Send a simple message to marketplace seller via GraphQL"
+          },
+          "response": []
+        },
+        {
+          "name": "Send Message - With Offer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listing_url\": \"https://www.facebook.com/marketplace/item/1666159398082051/\",\n  \"message\": \"Hi! Is the price negotiable? I can offer $150 for this item.\"\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8888/api/messaging/send?session_id=default",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8888",
+              "path": ["api", "messaging", "send"],
+              "query": [
+                {
+                  "key": "session_id",
+                  "value": "default"
+                }
+              ]
+            },
+            "description": "Send message with price offer to seller"
+          },
+          "response": []
+        },
+        {
+          "name": "Send Message - Inquiry",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listing_url\": \"https://www.facebook.com/marketplace/item/YOUR_LISTING_ID/\",\n  \"message\": \"Can you provide more details about the condition and shipping options?\"\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8888/api/messaging/send?session_id=default",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8888",
+              "path": ["api", "messaging", "send"],
+              "query": [
+                {
+                  "key": "session_id",
+                  "value": "default"
+                }
+              ]
+            },
+            "description": "Send inquiry message asking for more details"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Session Management",
+      "item": [
+        {
+          "name": "List Sessions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8887/api/sessions",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["api", "sessions"]
+            },
+            "description": "List all available authenticated sessions"
+          },
+          "response": []
+        },
+        {
+          "name": "Create New Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"workspace-john\",\n  \"headless\": true\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8887/api/sessions/create",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["api", "sessions", "create"]
+            },
+            "description": "Create a new authenticated session (requires manual Facebook login)"
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Session",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:8887/api/sessions/workspace-john",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8887",
+              "path": ["api", "sessions", "workspace-john"]
+            },
+            "description": "Delete and close an authenticated session"
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8887",
+      "type": "string"
+    },
+    {
+      "key": "session_id",
+      "value": "default",
+      "type": "string"
+    },
+    {
+      "key": "group_url",
+      "value": "https://www.facebook.com/groups/462667276465477",
+      "type": "string"
+    }
+  ]
+}

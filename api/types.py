@@ -64,6 +64,7 @@ class MarketplaceListingData(BaseModel):
     images: list[str] = []
     seller_name: str = ""
     seller_profile_url: str = ""
+    seller_joined: str = ""
     description: str = ""
     condition: str = ""
     posted_date: str = ""

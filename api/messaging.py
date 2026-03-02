@@ -29,18 +29,28 @@ class MessagingService:
     
     async def initialize(self):
         """Initialize browser context from session."""
-        session = self.session_manager.get_session(self.session_id)
-        if not session:
-            raise ValueError(f"Session {self.session_id} not found")
+        from pathlib import Path
+        
+        # Handle default session - use direct path to auth.json
+        if self.session_id == "default":
+            storage_state_path = ".profiles/facebook/auth.json"
+            if not Path(storage_state_path).exists():
+                raise ValueError(f"Default session auth file not found at {storage_state_path}")
+        else:
+            session = self.session_manager.get_session(self.session_id)
+            if not session:
+                raise ValueError(f"Session {self.session_id} not found")
+            storage_state_path = session.profile_path
         
         playwright = await async_playwright().start()
         self.browser = await playwright.chromium.launch(headless=False)
         self.context = await self.browser.new_context(
-            storage_state=session.profile_path
+            storage_state=storage_state_path
         )
         
-        # Update session status
-        self.session_manager.update_session_status(self.session_id, 'active')
+        # Update session status if not default
+        if self.session_id != "default":
+            self.session_manager.update_session_status(self.session_id, 'active')
     
     async def close(self):
         """Close browser context."""
