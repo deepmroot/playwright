@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Facebook Scraper Console</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: rgba(18, 25, 48, 0.88);
+      --panel-2: rgba(26, 35, 66, 0.92);
+      --border: rgba(255,255,255,0.1);
+      --text: #eef2ff;
+      --muted: #aab6da;
+      --accent: #6ea8fe;
+      --accent-2: #8b5cf6;
+      --success: #35d399;
+      --danger: #fb7185;
+      --warning: #fbbf24;
+      --shadow: 0 20px 50px rgba(0,0,0,.35);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      background:
+        radial-gradient(circle at top right, rgba(110,168,254,.18), transparent 28%),
+        radial-gradient(circle at left, rgba(139,92,246,.12), transparent 20%),
+        linear-gradient(180deg, #0a0f1f 0%, #0f172a 100%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .shell {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.3fr .9fr;
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+
+    .hero-card, .status-card, .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+    }
+
+    .hero-card {
+      padding: 28px;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: 32px;
+      line-height: 1.1;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      margin-bottom: 18px;
+      max-width: 700px;
+    }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 10px; }
+    .chip {
+      padding: 10px 14px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.08);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .status-card {
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .status-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .metric {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+    }
+    .metric label {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 8px;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+    .metric strong {
+      font-size: 20px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .tab {
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,.04);
+      color: var(--text);
+      padding: 12px 16px;
+      border-radius: 14px;
+      cursor: pointer;
+      transition: .18s ease;
+    }
+    .tab.active, .tab:hover {
+      background: linear-gradient(135deg, rgba(110,168,254,.22), rgba(139,92,246,.18));
+      border-color: rgba(110,168,254,.35);
+      transform: translateY(-1px);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 480px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    .panel {
+      padding: 22px;
+    }
+
+    .hidden { display: none !important; }
+
+    h2 {
+      margin: 0 0 8px;
+      font-size: 22px;
+    }
+
+    .help {
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 18px;
+      line-height: 1.5;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .field {
+      margin-bottom: 12px;
+    }
+
+    .field.full { grid-column: 1 / -1; }
+
+    label {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+
+    input, textarea, select {
+      width: 100%;
+      border: 1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.05);
+      color: var(--text);
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color .18s ease, box-shadow .18s ease;
+    }
+    textarea { min-height: 120px; resize: vertical; }
+    input:focus, textarea:focus, select:focus {
+      border-color: rgba(110,168,254,.45);
+      box-shadow: 0 0 0 4px rgba(110,168,254,.12);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    button.primary, button.secondary {
+      border: none;
+      border-radius: 14px;
+      padding: 12px 16px;
+      color: white;
+      cursor: pointer;
+      font-weight: 700;
+      transition: transform .18s ease, opacity .18s ease;
+    }
+    button.primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    }
+    button.secondary {
+      background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.12);
+    }
+    button:hover { transform: translateY(-1px); }
+    button:disabled { opacity: .65; cursor: wait; transform: none; }
+
+    .result-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.09);
+    }
+    .ok { color: var(--success); }
+    .bad { color: var(--danger); }
+    .warn { color: var(--warning); }
+
+    .result-box {
+      background: rgba(0,0,0,.18);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 18px;
+      padding: 16px;
+      min-height: 540px;
+    }
+
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 13px;
+      line-height: 1.55;
+      color: #dbe7ff;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .data-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+    }
+    .data-card h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+    }
+    .data-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .item {
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 16px;
+      padding: 14px;
+      background: rgba(255,255,255,.03);
+    }
+    .item strong { display: block; margin-bottom: 8px; }
+    .item small { color: var(--muted); }
+    .item a { color: #93c5fd; text-decoration: none; }
+
+    .notice {
+      border: 1px solid rgba(251,191,36,.28);
+      background: rgba(251,191,36,.09);
+      color: #fde68a;
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    @media (max-width: 1100px) {
+      .hero, .layout { grid-template-columns: 1fr; }
+      .result-box { min-height: 300px; }
+    }
+
+    @media (max-width: 700px) {
+      .shell { padding: 16px; }
+      .grid, .status-grid { grid-template-columns: 1fr; }
+      h1 { font-size: 26px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <section class="hero">
+      <div class="hero-card">
+        <h1>Facebook Scraper Console</h1>
+        <div class="subtitle">
+          A polished browser UI for the local FastAPI service. It exposes session setup and read-only scraping tools in a way that is easier for non-technical users to run and test.
+        </div>
+        <div class="chips">
+          <div class="chip">No terminal needed after startup</div>
+          <div class="chip">Works with your existing API endpoints</div>
+          <div class="chip">Includes session login + import</div>
+          <div class="chip">Safe scope: health, sessions, scraping, item details</div>
+        </div>
+      </div>
+      <div class="status-card">
+        <div>
+          <div class="help" style="margin:0 0 8px;">Live service status</div>
+          <div id="serviceStatus" class="pill warn">Checking API…</div>
+        </div>
+        <div class="status-grid">
+          <div class="metric"><label>Base URL</label><strong id="baseUrlLabel">current host</strong></div>
+          <div class="metric"><label>Docs</label><strong><a href="/docs" target="_blank" style="color:#93c5fd;text-decoration:none;">Open Swagger</a></strong></div>
+          <div class="metric"><label>Uptime</label><strong id="uptimeLabel">—</strong></div>
+          <div class="metric"><label>Service</label><strong id="serviceLabel">—</strong></div>
+        </div>
+        <div class="actions">
+          <button class="secondary" id="refreshHealth">Refresh status</button>
+          <button class="secondary" id="copyBaseUrl">Copy API URL</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="toolbar" id="tabs"></div>
+
+    <section class="layout">
+      <div class="panel">
+        <div class="notice">
+          This UI is intentionally focused on session setup and individual scraping workflows. It does not provide bulk messaging or multi-account campaign controls.
+        </div>
+
+        <div id="panel-session-login" class="form-panel">
+          <h2>Workspace Login</h2>
+          <div class="help">Create a reusable Facebook session file for a workspace by logging in once.</div>
+          <form data-endpoint="/api/sessions/login" data-method="POST" data-mode="json">
+            <div class="grid">
+              <div class="field"><label>Workspace ID</label><input name="workspace_id" value="default" required /></div>
+              <div class="field"><label>Email</label><input name="email" placeholder="name@example.com" required /></div>
+              <div class="field full"><label>Password</label><input name="password" type="password" required /></div>
+            </div>
+            <div class="actions">
+              <button class="primary" type="submit">Create session</button>
+              <button class="secondary" type="button" data-fill='{"workspace_id":"default"}'>Reset defaults</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="panel-session-import" class="form-panel hidden">
+          <h2>Import Storage State</h2>
+          <div class="help">Paste a Playwright storage state JSON blob to import it as a reusable workspace session.</div>
+          <form data-endpoint="/api/sessions/import" data-method="POST" data-mode="json" data-transform="storageImport">
+            <div class="grid">
+              <div class="field full"><label>Workspace ID</label><input name="workspace_id" value="default" required /></div>
+              <div class="field full"><label>Storage State JSON</label><textarea name="storage_state_raw" placeholder='{"cookies":[],"origins":[]}' required></textarea></div>
+            </div>
+            <div class="actions">
+              <button class="primary" type="submit">Import session</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="panel-group-scrape" class="form-panel hidden">
+          <h2>Group Scraper</h2>
+          <div class="help">Extract posts, post links, timestamps, and detected contact details from a Facebook group URL.</div>
+          <form data-endpoint="/api/scrape/group" data-method="POST" data-mode="json" data-transform="numbers">
+            <div class="grid">
+              <div class="field full"><label>Group URL</label><input name="group_url" placeholder="https://www.facebook.com/groups/..." required /></div>
+              <div class="field"><label>Workspace ID</label><input name="workspace_id" value="default" required /></div>
+              <div class="field"><label>Max Posts</label><input name="max_posts" type="number" value="10" min="0" /></div>
+              <div class="field"><label>Scrolls</label><input name="scrolls" type="number" value="3" min="1" /></div>
+              <div class="field"><label>Scroll Delay (sec)</label><input name="scroll_delay" type="number" step="0.5" value="2" min="0" /></div>
+            </div>
+            <div class="actions">
+              <button class="primary" type="submit">Scrape group</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="panel-marketplace-search" class="form-panel hidden">
+          <h2>Marketplace Search</h2>
+          <div class="help">Search listings by keyword and location using the API's Marketplace search endpoint.</div>
+          <form data-endpoint="/api/scrape/marketplace/search" data-method="POST" data-mode="json" data-transform="numbers">
+            <div class="grid">
+              <div class="field full"><label>Query</label><input name="query" placeholder="iphone 14" required /></div>
+              <div class="field"><label>Location</label><input name="location" value="hochiminhcity" required /></div>
+              <div class="field"><label>Workspace ID</label><input name="workspace_id" value="default" required /></div>
+              <div class="field"><label>Max Listings</label><input name="max_listings" type="number" value="10" min="1" /></div>
+              <div class="field"><label>Min Price</label><input name="min_price" type="number" /></div>
+              <div class="field"><label>Max Price</label><input name="max_price" type="number" /></div>
+              <div class="field"><label>Days Since Listed</label><input name="days_since_listed" type="number" /></div>
+              <div class="field"><label>Condition</label><select name="condition"><option value="">Any</option><option value="new">new</option><option value="used">used</option></select></div>
+              <div class="field full"><label>Sort By</label><select name="sort_by"><option value="">Default</option><option value="creation_time_descend">Newest first</option><option value="price_ascend">Price ascending</option><option value="price_descend">Price descending</option></select></div>
+            </div>
+            <div class="actions">
+              <button class="primary" type="submit">Search Marketplace</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="panel-marketplace-url" class="form-panel hidden">
+          <h2>Marketplace URL Scraper</h2>
+          <div class="help">Scrape listings from a full Marketplace URL, including category or search pages.</div>
+          <form data-endpoint="/api/scrape/marketplace" data-method="POST" data-mode="json" data-transform="numbers">
+            <div class="grid">
+              <div class="field full"><label>Marketplace URL</label><input name="url" placeholder="https://www.facebook.com/marketplace/..." required /></div>
+              <div class="field"><label>Workspace ID</label><input name="workspace_id" value="default" required /></div>
+              <div class="field"><label>Max Listings</label><input name="max_listings" type="number" value="10" min="1" /></div>
+              <div class="field full"><label>Requested Location (optional)</label><input name="requested_location" placeholder="hochiminhcity" /></div>
+            </div>
+            <div class="actions">
+              <button class="primary" type="submit">Scrape URL</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="panel-item-details" class="form-panel hidden">
+          <h2>Listing Details</h2>
+          <div class="help">Fetch a detailed Marketplace listing record from a listing ID.</div>
+          <form data-endpoint="/api/scrape/marketplace/item" data-method="POST" data-mode="json">
+            <div class="grid">
+              <div class="field full"><label>Listing ID</label><input name="listing_id" placeholder="1666159398082051" required /></div>
+              <div class="field full"><label>Workspace ID</label><input name="workspace_id" value="default" required /></div>
+            </div>
+            <div class="actions">
+              <button class="primary" type="submit">Fetch details</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="panel-session-status" class="form-panel hidden">
+          <h2>Session Status</h2>
+          <div class="help">Lookup a session record by its session ID.</div>
+          <form data-endpoint-template="/api/sessions/{session_id}" data-method="GET" data-mode="path">
+            <div class="grid">
+              <div class="field full"><label>Session ID</label><input name="session_id" placeholder="uuid-session-id" required /></div>
+            </div>
+            <div class="actions">
+              <button class="primary" type="submit">Get session status</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="result-top">
+          <div>
+            <h2 style="margin:0;">Results</h2>
+            <div class="help" style="margin:6px 0 0;">Responses are rendered as cards when possible and always available as raw JSON below.</div>
+          </div>
+          <div id="resultStatus" class="pill warn">Ready</div>
+        </div>
+        <div class="result-box">
+          <div id="resultSummary" class="cards"></div>
+          <div id="resultList" class="list"></div>
+          <pre id="resultJson">Run an action from the left to see output here.</pre>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const tabs = [
+      { id: 'session-login', label: 'Workspace Login' },
+      { id: 'session-import', label: 'Import Session' },
+      { id: 'group-scrape', label: 'Group Scraper' },
+      { id: 'marketplace-search', label: 'Marketplace Search' },
+      { id: 'marketplace-url', label: 'Marketplace URL' },
+      { id: 'item-details', label: 'Listing Details' },
+      { id: 'session-status', label: 'Session Status' },
+    ];
+
+    const tabsEl = document.getElementById('tabs');
+    const resultStatus = document.getElementById('resultStatus');
+    const resultSummary = document.getElementById('resultSummary');
+    const resultList = document.getElementById('resultList');
+    const resultJson = document.getElementById('resultJson');
+    const serviceStatus = document.getElementById('serviceStatus');
+    const uptimeLabel = document.getElementById('uptimeLabel');
+    const serviceLabel = document.getElementById('serviceLabel');
+    const baseUrlLabel = document.getElementById('baseUrlLabel');
+
+    let activeTab = 'session-login';
+    baseUrlLabel.textContent = window.location.origin;
+
+    function formatUptime(seconds) {
+      if (typeof seconds !== 'number') return '—';
+      if (seconds < 60) return `${seconds.toFixed(1)}s`;
+      const mins = Math.floor(seconds / 60);
+      const rem = Math.floor(seconds % 60);
+      return `${mins}m ${rem}s`;
+    }
+
+    function setTab(tabId) {
+      activeTab = tabId;
+      document.querySelectorAll('.form-panel').forEach(el => el.classList.add('hidden'));
+      document.getElementById(`panel-${tabId}`).classList.remove('hidden');
+      document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === tabId));
+    }
+
+    tabs.forEach(tab => {
+      const btn = document.createElement('button');
+      btn.className = 'tab';
+      btn.textContent = tab.label;
+      btn.dataset.tab = tab.id;
+      btn.onclick = () => setTab(tab.id);
+      tabsEl.appendChild(btn);
+    });
+    setTab(activeTab);
+
+    async function refreshHealth() {
+      serviceStatus.textContent = 'Checking API…';
+      serviceStatus.className = 'pill warn';
+      try {
+        const res = await fetch('/health');
+        const data = await res.json();
+        serviceStatus.textContent = 'API online';
+        serviceStatus.className = 'pill ok';
+        uptimeLabel.textContent = formatUptime(data.uptime);
+        serviceLabel.textContent = data.service || 'facebook-scraper-api';
+      } catch (err) {
+        serviceStatus.textContent = 'API offline';
+        serviceStatus.className = 'pill bad';
+        uptimeLabel.textContent = '—';
+        serviceLabel.textContent = 'Unavailable';
+      }
+    }
+
+    document.getElementById('refreshHealth').onclick = refreshHealth;
+    document.getElementById('copyBaseUrl').onclick = async () => {
+      await navigator.clipboard.writeText(window.location.origin);
+      setResultStatus('Copied API URL', 'ok');
+    };
+
+    function setResultStatus(text, kind='warn') {
+      resultStatus.textContent = text;
+      resultStatus.className = `pill ${kind}`;
+    }
+
+    function card(title, body) {
+      return `<div class="data-card"><h3>${escapeHtml(title)}</h3><p>${body}</p></div>`;
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
+    function renderItem(item) {
+      const entries = Object.entries(item).filter(([_, value]) => value !== '' && value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0));
+      return `<div class="item">${entries.map(([key, value], index) => {
+        const label = key.replaceAll('_', ' ');
+        const rendered = Array.isArray(value)
+          ? value.map(v => escapeHtml(v)).join(', ')
+          : String(value).startsWith('http')
+            ? `<a href="${escapeHtml(value)}" target="_blank">${escapeHtml(value)}</a>`
+            : escapeHtml(value);
+        return `${index === 0 ? `<strong>${escapeHtml(label)}: ${typeof value === 'string' ? escapeHtml(value) : rendered}</strong>` : `<div><small>${escapeHtml(label)}</small><div>${rendered}</div></div>`}`;
+      }).join('<div style="height:8px"></div>')}</div>`;
+    }
+
+    function renderResponse(data) {
+      resultSummary.innerHTML = '';
+      resultList.innerHTML = '';
+      resultJson.textContent = JSON.stringify(data, null, 2);
+
+      if (data.success === true) {
+        setResultStatus('Request succeeded', 'ok');
+      } else if (data.success === false) {
+        setResultStatus('Request failed', 'bad');
+      } else {
+        setResultStatus('Request completed', 'warn');
+      }
+
+      const summaryCards = [];
+      if (typeof data.count === 'number') summaryCards.push(card('Count', `${data.count}`));
+      if (data.message) summaryCards.push(card('Message', escapeHtml(data.message)));
+      if (data.workspaceId) summaryCards.push(card('Workspace', escapeHtml(data.workspaceId)));
+      if (data.sessionId) summaryCards.push(card('Session ID', escapeHtml(data.sessionId)));
+      if (data.error) summaryCards.push(card('Error', `<span style="color:#fda4af">${escapeHtml(data.error)}</span>`));
+      if (data.location_error?.reason) summaryCards.push(card('Location Validation', escapeHtml(data.location_error.reason)));
+      if (data.extraction_summary) {
+        summaryCards.push(card('Posts with phones', `${data.extraction_summary.posts_with_phone_numbers || 0}`));
+        summaryCards.push(card('Posts with emails', `${data.extraction_summary.posts_with_email_addresses || 0}`));
+        summaryCards.push(card('Posts with warnings', `${data.extraction_summary.posts_with_warnings || 0}`));
+      }
+      resultSummary.innerHTML = summaryCards.join('');
+
+      const collections = [
+        data.posts && { label: 'posts', values: data.posts },
+        data.listings && { label: 'listings', values: data.listings },
+        data.logs && data.logs.length && { label: 'logs', values: data.logs.map(log => ({ log })) },
+      ].filter(Boolean);
+
+      if (collections.length) {
+        resultList.innerHTML = collections.map(collection => {
+          return `<div><div class="help" style="margin:0 0 8px;"><strong style="color:white;text-transform:capitalize;">${collection.label}</strong> · ${collection.values.length} item(s)</div>${collection.values.slice(0, 20).map(renderItem).join('')}</div>`;
+        }).join('<div style="height:14px"></div>');
+      }
+    }
+
+    function collectFormData(form) {
+      const data = Object.fromEntries(new FormData(form).entries());
+      Object.keys(data).forEach(key => {
+        if (data[key] === '') delete data[key];
+      });
+      return data;
+    }
+
+    function applyTransform(data, transform) {
+      if (transform === 'numbers') {
+        ['max_posts', 'scrolls', 'max_listings', 'min_price', 'max_price', 'days_since_listed'].forEach(key => {
+          if (data[key] !== undefined) data[key] = Number(data[key]);
+        });
+        if (data.scroll_delay !== undefined) data.scroll_delay = Number(data.scroll_delay);
+      }
+      if (transform === 'storageImport') {
+        const raw = data.storage_state_raw;
+        delete data.storage_state_raw;
+        data.storage_state = JSON.parse(raw);
+      }
+      return data;
+    }
+
+    async function handleSubmit(event) {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const button = form.querySelector('button[type="submit"]');
+      const method = form.dataset.method || 'POST';
+      const mode = form.dataset.mode || 'json';
+      const transform = form.dataset.transform;
+      let payload = collectFormData(form);
+      try {
+        payload = applyTransform(payload, transform);
+      } catch (err) {
+        setResultStatus('Invalid form input', 'bad');
+        resultJson.textContent = `Could not parse form data: ${err.message}`;
+        resultSummary.innerHTML = card('Validation error', `<span style="color:#fda4af">${escapeHtml(err.message)}</span>`);
+        resultList.innerHTML = '';
+        return;
+      }
+
+      button.disabled = true;
+      setResultStatus('Running…', 'warn');
+      resultSummary.innerHTML = '';
+      resultList.innerHTML = '';
+      resultJson.textContent = 'Loading...';
+
+      try {
+        let endpoint = form.dataset.endpoint;
+        const options = { method, headers: {} };
+
+        if (mode === 'path') {
+          endpoint = form.dataset.endpointTemplate.replace('{session_id}', encodeURIComponent(payload.session_id));
+        } else {
+          options.headers['Content-Type'] = 'application/json';
+          options.body = JSON.stringify(payload);
+        }
+
+        const res = await fetch(endpoint, options);
+        const data = await res.json().catch(() => ({ success: false, error: `HTTP ${res.status}` }));
+        if (!res.ok && data.detail && !data.error) data.error = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+        renderResponse(data);
+      } catch (err) {
+        renderResponse({ success: false, error: err.message });
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    document.querySelectorAll('form').forEach(form => form.addEventListener('submit', handleSubmit));
+    document.querySelectorAll('[data-fill]').forEach(btn => {
+      btn.onclick = () => {
+        const values = JSON.parse(btn.dataset.fill);
+        const form = btn.closest('form');
+        Object.entries(values).forEach(([key, value]) => {
+          const el = form.querySelector(`[name="${key}"]`);
+          if (el) el.value = value;
+        });
+      };
+    });
+
+    refreshHealth();
+  </script>
+</body>
+</html>

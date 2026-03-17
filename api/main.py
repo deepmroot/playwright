@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from api.login import login_facebook, validate_saved_session
@@ -38,12 +40,21 @@ from api.types import (
 from constants import DEFAULT_STORAGE_PATH
 
 start_time = time.time()
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 app = FastAPI(
     title="Facebook Scraper API",
     description="REST API for scraping Facebook group posts",
     version="1.0.0",
 )
+
+app.mount("/ui", StaticFiles(directory=FRONTEND_DIR, html=True), name="ui")
+
+
+@app.get("/", include_in_schema=False)
+async def root():
+    """Redirect to the browser UI."""
+    return RedirectResponse(url="/ui/")
 
 
 def get_workspace_storage_path(workspace_id: str) -> Path:
