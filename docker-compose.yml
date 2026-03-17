@@ -4,11 +4,12 @@ services:
   facebook-api:
     build: .
     ports:
-      - "8888:8000"
+      - "8887:8000"
     environment:
       - PORT=8000
     volumes:
       - ./.profiles:/app/.profiles
+      - ./sessions:/app/sessions
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]

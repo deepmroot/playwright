@@ -6,9 +6,11 @@ from fb_extract import (
     ensure_required_fields,
     extract_post_id_from_url,
     extract_post_id_from_urls,
+    extract_structured_lead_fields,
     normalize_facebook_url,
     select_best_post_url,
 )
+from utils import extract_phone_numbers
 
 
 class HrefParser(HTMLParser):
@@ -127,3 +129,31 @@ def test_ensure_required_fields_rejects_garbled_timestamp():
     }
     filled = ensure_required_fields(post, group_id="462667276465477", fill_value="(missing)")
     assert filled["timestamp"] == "(missing)"
+
+
+def test_extract_phone_numbers_supports_spaced_international_numbers():
+    text = "CONTACT US ON WHATSAPP: +971 54 516 6466 Contact No. 9467554815"
+    assert extract_phone_numbers(text, None) == ['+971545166466', '9467554815']
+
+
+
+def test_extract_structured_lead_fields_for_contact_heavy_post():
+    post = {
+        "author": "FarmVolt Switchgear",
+        "timestamp": "19m",
+        "post_id": "1234567890",
+        "phone_numbers": ['8460046383', '+971545166466'],
+        "raw_text": "FarmVolt Switchgear AHMEDABAD (GUJARAT) CONTACT : 8460046383 Whatsapp : https://wa.me/918460046383 E-mail : farmvoltswitchgear@gmail.com ONLY DEALERS / WHOLESALERS INQUIRY WILL BE PREFERRED our Own Water Purifier's Pump Domestic & Commercial RO System's Pump Available.",
+        "text": "FarmVolt Switchgear AHMEDABAD (GUJARAT) CONTACT : 8460046383 Whatsapp : https://wa.me/918460046383 E-mail : farmvoltswitchgear@gmail.com ONLY DEALERS / WHOLESALERS INQUIRY WILL BE PREFERRED our Own Water Purifier's Pump Domestic & Commercial RO System's Pump Available.",
+        "clean_text": "FarmVolt Switchgear AHMEDABAD (GUJARAT) CONTACT : 8460046383 Whatsapp : https://wa.me/918460046383 E-mail : farmvoltswitchgear@gmail.com ONLY DEALERS / WHOLESALERS INQUIRY WILL BE PREFERRED our Own Water Purifier's Pump Domestic & Commercial RO System's Pump Available.",
+    }
+
+    structured = extract_structured_lead_fields(post)
+
+    assert structured["company_or_brand"] == "FarmVolt Switchgear"
+    assert structured["location_text"] == "AHMEDABAD (GUJARAT)"
+    assert structured["phone_numbers_normalized"] == ['8460046383', '+971545166466']
+    assert structured["whatsapp_links"] == ['https://wa.me/918460046383']
+    assert structured["email_addresses"] == ['farmvoltswitchgear@gmail.com']
+    assert "ONLY DEALERS / WHOLESALERS INQUIRY WILL BE PREFERRED" in structured["dealer_wholesaler_note"]
+    assert structured["extraction_confidence"] in {'high', 'medium'}

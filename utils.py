@@ -18,23 +18,41 @@ FEED_READY_SCRIPT = dedent(
 
 
 def extract_phone_numbers(text: str | None, raw_text: str | None) -> list[str]:
-    """Extract phone numbers from post content."""
-    phone_numbers = []
+    """Extract phone numbers from post content with light normalization."""
+
+    def normalize_candidate(candidate: str) -> str | None:
+        trimmed = candidate.strip().rstrip('.,;:)]}')
+        digits = re.sub(r'\D', '', trimmed)
+        if len(digits) < 10 or len(digits) > 15:
+            return None
+        return f'+{digits}' if trimmed.startswith('+') else digits
+
+    normalized_numbers: list[str] = []
+    seen: set[str] = set()
     phone_patterns = [
-        re.compile(r"\b(\d{10})\b"),
-        re.compile(r"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}"),
-        re.compile(r"\+\d{10,15}"),
-        re.compile(r"contact\s*(?:no|number)\s*[:.]?\s*([\d\s.-]+)", re.IGNORECASE),
+        re.compile(r'(?:\+?\d[\d\s().-]{8,}\d)'),
+        re.compile(r'contact\s*(?:no|number)\s*[:.]?\s*([+\d][\d\s().-]{7,}\d)', re.IGNORECASE),
+        re.compile(r'whatsapp\s*[:.]?\s*([+\d][\d\s().-]{7,}\d)', re.IGNORECASE),
     ]
-    
-    for field in (text or "", raw_text or ""):
-        if field:
-            for pattern in phone_patterns:
-                matches = pattern.findall(field)
-                if matches:
-                    phone_numbers.extend([str(m).strip() for m in matches if m])
-    
-    return list({re.sub(r'\s+', '', p) for p in phone_numbers if p.strip()})
+
+    for field in (text or '', raw_text or ''):
+        if not field:
+            continue
+        for pattern in phone_patterns:
+            matches = pattern.findall(field)
+            if not matches:
+                continue
+            if isinstance(matches[0], tuple):
+                iterable = [part for match in matches for part in match if part]
+            else:
+                iterable = [str(match) for match in matches if match]
+            for candidate in iterable:
+                normalized = normalize_candidate(candidate)
+                if normalized and normalized not in seen:
+                    seen.add(normalized)
+                    normalized_numbers.append(normalized)
+
+    return normalized_numbers
 
 
 def expand_see_more(page) -> None:

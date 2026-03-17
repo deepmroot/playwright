@@ -106,13 +106,12 @@ def clean_text(raw: str | None) -> str | None:
     """Remove boilerplate UI text from raw post content."""
     if not raw:
         return None
-    
+
     text = raw
     text = re.sub(r'[a-zA-Z]{2,}[0-9]+[a-zA-Z]+[0-9]+[a-zA-Z0-9]+', '', text)
     text = text.replace('\u00a0', ' ').replace('\u200e', '').replace('\u200f', '')
-    text = re.sub(r'\s+', ' ', text)
-    
-    lines = [ln.strip() for ln in text.splitlines()]
+
+    lines = [re.sub(r'\s+', ' ', ln).strip() for ln in text.splitlines()]
     cleaned = []
     for ln in lines:
         if not ln:
@@ -238,7 +237,7 @@ def ensure_required_fields(
     if not data.get("author") and not author_garbled:
         if cleaned:
             first_line = cleaned.split("\n", 1)[0].strip()
-            if first_line:
+            if is_reasonable_author_candidate(first_line):
                 data["author"] = first_line
 
     for key in REQUIRED_FIELDS:
@@ -249,3 +248,174 @@ def ensure_required_fields(
     for key, value in data.items():
         final_data[key] = value if isinstance(value, str) else fill_value
     return final_data
+
+
+EMAIL_PATTERN = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.(?:com|net|org|io|co|in|biz|me|ai)(?:\.(?:uk|in))?(?![A-Z])", re.IGNORECASE)
+URL_PATTERN = re.compile(r"(?:https?://[^\s]+|www\.[^\s]+)", re.IGNORECASE)
+LOCATION_PATTERN = re.compile(r"([A-Z][A-Z\s]+\([A-Z][A-Z\s]+\))")
+DEALER_NOTE_PATTERN = re.compile(r"([^\n.!?]*(?:dealer|wholesaler)[^\n.!?]*(?:preferred|inquiry)[^\n.!?]*)", re.IGNORECASE)
+CTA_PATTERN = re.compile(r"([^\n.!?]*(?:contact|order now|whatsapp|inquiry|get special|discount)[^\n.!?]*)", re.IGNORECASE)
+WHATSAPP_PATTERN = re.compile(r"(?:https?://)?(?:wa\.me|api\.whatsapp\.com)/(?:send/)?\d+[^\s]*", re.IGNORECASE)
+
+
+def looks_like_url_text(value: str | None) -> bool:
+    """Return True when a string looks like a URL rather than human-readable text."""
+    if not value:
+        return False
+    trimmed = value.strip().lower()
+    return trimmed.startswith('http://') or trimmed.startswith('https://') or 'wa.me/' in trimmed or 'www.' in trimmed or '.com' in trimmed
+
+
+def is_reasonable_author_candidate(value: str | None) -> bool:
+    """Return True for short, human-readable author or brand names."""
+    if not value:
+        return False
+    trimmed = value.strip()
+    if not trimmed or looks_like_url_text(trimmed):
+        return False
+    if len(trimmed) > 80:
+        return False
+    if len(trimmed.split()) > 8:
+        return False
+    lowered = trimmed.lower()
+    if any(token in lowered for token in ['contact', 'whatsapp', 'e-mail', 'email', 'http://', 'https://']):
+        return False
+    return True
+
+
+def clean_url_candidate(value: str) -> str:
+    """Trim common trailing punctuation from URL-like values."""
+    return value.strip().rstrip('.,;:)]}')
+
+
+def normalize_phone_number(value: str | None) -> str | None:
+    """Normalize phone numbers into digit strings with optional leading plus."""
+    if not value:
+        return None
+    trimmed = value.strip()
+    digits = re.sub(r'\D', '', trimmed)
+    if len(digits) < 10 or len(digits) > 15:
+        return None
+    return f'+{digits}' if trimmed.startswith('+') else digits
+
+
+def extract_structured_lead_fields(post: dict[str, object]) -> dict[str, object]:
+    """Extract structured lead-intel fields from a scraped Facebook group post."""
+    text_candidates = [
+        str(post.get('clean_text') or '').strip(),
+        str(post.get('text') or '').strip(),
+        str(post.get('raw_text') or '').strip(),
+    ]
+    combined_text = "\n".join(candidate for candidate in text_candidates if candidate)
+
+    author = str(post.get('author') or '').strip()
+    if author == '(missing)' or not is_reasonable_author_candidate(author):
+        author = ''
+
+    whatsapp_links: list[str] = []
+    seen_whatsapp: set[str] = set()
+    for match in WHATSAPP_PATTERN.findall(combined_text):
+        cleaned = clean_url_candidate(match)
+        digits_match = re.search(r'(?:wa\.me|api\.whatsapp\.com)/(?:send/)?(\d+)', cleaned, re.IGNORECASE)
+        normalized_whatsapp = f'https://wa.me/{digits_match.group(1)}' if digits_match else cleaned
+        if normalized_whatsapp not in seen_whatsapp:
+            seen_whatsapp.add(normalized_whatsapp)
+            whatsapp_links.append(normalized_whatsapp)
+
+    external_urls: list[str] = []
+    seen_urls: set[str] = set()
+    for match in URL_PATTERN.findall(combined_text):
+        cleaned = clean_url_candidate(match)
+        lowered = cleaned.lower()
+        if lowered.startswith('facebook.com') or 'facebook.com/' in lowered:
+            continue
+        if any(lowered.startswith(prefix) for prefix in ('mailto:',)):
+            continue
+        if WHATSAPP_PATTERN.search(cleaned):
+            digits_match = re.search(r'(?:wa\.me|api\.whatsapp\.com)/(?:send/)?(\d+)', cleaned, re.IGNORECASE)
+            cleaned = f'https://wa.me/{digits_match.group(1)}' if digits_match else cleaned
+        if cleaned not in seen_urls:
+            seen_urls.add(cleaned)
+            external_urls.append(cleaned)
+
+    websites = [url for url in external_urls if not WHATSAPP_PATTERN.search(url)]
+    email_addresses = []
+    seen_emails: set[str] = set()
+    for email in EMAIL_PATTERN.findall(combined_text):
+        normalized_email = email.lower()
+        if normalized_email not in seen_emails:
+            seen_emails.add(normalized_email)
+            email_addresses.append(normalized_email)
+    for email in re.findall(r'(?:e-?mail|email)\s*[:.]?\s*([A-Z0-9._%+-]+@[A-Z0-9.-]+\.(?:com|net|org|io|co|in|biz|me|ai))', combined_text, re.IGNORECASE):
+        normalized_email = email.lower()
+        if normalized_email not in seen_emails:
+            seen_emails.add(normalized_email)
+            email_addresses.append(normalized_email)
+
+    raw_phone_numbers = [str(item) for item in post.get('phone_numbers', []) if str(item).strip()]
+    normalized_phone_numbers: list[str] = []
+    seen_phone_numbers: set[str] = set()
+    for phone in raw_phone_numbers:
+        normalized = normalize_phone_number(phone)
+        if normalized and normalized not in seen_phone_numbers:
+            seen_phone_numbers.add(normalized)
+            normalized_phone_numbers.append(normalized)
+
+    location_match = LOCATION_PATTERN.search(combined_text)
+    location_text = location_match.group(1).strip() if location_match else ''
+
+    company_or_brand = author
+    if not company_or_brand and location_match:
+        leading_text = re.sub(r'\s+', ' ', combined_text[:location_match.start()]).strip(' -:|')
+        if is_reasonable_author_candidate(leading_text):
+            company_or_brand = leading_text
+    if not company_or_brand:
+        leading_text = re.split(r'(?:contact\s*(?:no|number)?|whatsapp|e-?mail|email)', combined_text, maxsplit=1, flags=re.IGNORECASE)[0]
+        leading_text = re.sub(r'\s+', ' ', leading_text).strip(' -:|')
+        if is_reasonable_author_candidate(leading_text):
+            company_or_brand = leading_text
+
+    dealer_note_match = DEALER_NOTE_PATTERN.search(combined_text)
+    dealer_wholesaler_note = dealer_note_match.group(1).strip() if dealer_note_match else ''
+
+    cta_match = CTA_PATTERN.search(combined_text)
+    call_to_action_text = cta_match.group(1).strip() if cta_match else ''
+
+    cleaned_summary = re.sub(URL_PATTERN, '', combined_text)
+    cleaned_summary = EMAIL_PATTERN.sub('', cleaned_summary)
+    cleaned_summary = re.sub(r'\b(?:contact\s*(?:no|number)|whatsapp)\s*[:.]?\s*[+\d][\d\s().-]{7,}\d', '', cleaned_summary, flags=re.IGNORECASE)
+    cleaned_summary = re.sub(r'\s+', ' ', cleaned_summary).strip()
+    product_or_offer_summary = cleaned_summary[:240].strip()
+
+    warnings: list[str] = []
+    if not company_or_brand:
+        warnings.append('author_or_brand_missing')
+    if str(post.get('timestamp') or '').strip() in {'', '(missing)'}:
+        warnings.append('timestamp_missing')
+    if str(post.get('post_id') or '').startswith('derived_'):
+        warnings.append('identity_derived')
+    if not normalized_phone_numbers and not email_addresses and not whatsapp_links and not websites:
+        warnings.append('contact_intel_missing')
+
+    if len(warnings) == 0:
+        extraction_confidence = 'high'
+    elif len(warnings) <= 2:
+        extraction_confidence = 'medium'
+    else:
+        extraction_confidence = 'low'
+
+    return {
+        'full_expanded_text': str(post.get('raw_text') or post.get('text') or '').strip(),
+        'company_or_brand': company_or_brand,
+        'location_text': location_text,
+        'phone_numbers_normalized': normalized_phone_numbers,
+        'whatsapp_links': whatsapp_links,
+        'email_addresses': email_addresses,
+        'websites': websites,
+        'external_urls': external_urls,
+        'product_or_offer_summary': product_or_offer_summary,
+        'dealer_wholesaler_note': dealer_wholesaler_note,
+        'call_to_action_text': call_to_action_text,
+        'extraction_confidence': extraction_confidence,
+        'warnings': warnings,
+    }

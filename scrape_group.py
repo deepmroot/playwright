@@ -9,7 +9,7 @@ from textwrap import dedent
 
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
-from fb_extract import ensure_required_fields, extract_post_id_from_urls, select_best_post_url, PostIdScore
+from fb_extract import ensure_required_fields, extract_post_id_from_urls, extract_structured_lead_fields, select_best_post_url, PostIdScore
 from constants import *
 from fb_types import PostPayload
 from utils import FEED_READY_SCRIPT, extract_phone_numbers, expand_see_more, warm_posts
@@ -92,6 +92,12 @@ def extract_posts_via_eval(page) -> list[PostPayload]:
               const t = (timeLink.getAttribute('aria-label') || '').trim();
               if (t) return t;
             }}
+            const visibleTimeLink = Array.from(root.querySelectorAll('a[href]'))
+              .find(a => isPostHref(a.getAttribute('href') || '') && isTimestampLabel(a.innerText || a.textContent || ''));
+            if (visibleTimeLink) {{
+              const t = (visibleTimeLink.innerText || visibleTimeLink.textContent || '').trim();
+              if (t) return t;
+            }}
             const timeTextEl = Array.from(root.querySelectorAll('a, span'))
               .find(el => isTimestampLabel(el.getAttribute('aria-label') || el.innerText || ''));
             if (timeTextEl) {{
@@ -104,26 +110,40 @@ def extract_posts_via_eval(page) -> list[PostPayload]:
 
           const pickAuthor = (root) => {{
             const normalizeText = (value) => (value || '').replace(/\\s+/g, ' ').trim();
-            const anchors = Array.from(root.querySelectorAll('a[role=\"link\"][href]'))
+            const looksLikeUrlText = (value) => /https?:\/\//i.test(value || '') || /wa\.me\//i.test(value || '') || /www\./i.test(value || '') || /\.(com|net|org|io|co|in|biz)\b/i.test(value || '');
+            const isFacebookNativeHref = (href) => !!href && (href.startsWith('/') || href.includes('facebook.com'));
+            const isExternalOrRedirectHref = (href) => !!href && (href.includes('l.facebook.com') || href.includes('/l.php') || (!href.startsWith('/') && !href.includes('facebook.com')));
+            const headingCandidates = Array.from(root.querySelectorAll('h1, h2, h3, h4, [role="heading"]'))
+              .map(node => normalizeText(node.textContent || node.innerText))
+              .filter(text => text && !looksLikeUrlText(text) && !isTimestampLabel(text));
+            const headingName = headingCandidates[0] || null;
+
+            const anchors = Array.from(root.querySelectorAll('a[role="link"][href], a[href]'))
               .filter(a => normalizeText(a.innerText || a.textContent));
             const isProfileHref = (href) =>
-              href.includes('/user/') ||
-              href.includes('profile.php') ||
-              href.includes('/people/');
+              isFacebookNativeHref(href) && (
+                href.includes('/user/') ||
+                href.includes('profile.php') ||
+                href.includes('/people/')
+              );
             const preferred = anchors.filter(a => isProfileHref(a.getAttribute('href') || ''));
             const filtered = anchors.filter(a => {{
               const href = a.getAttribute('href') || '';
-              return !href.includes('/posts/') &&
+              const text = normalizeText(a.textContent || a.innerText);
+              return !isExternalOrRedirectHref(href) &&
+                     !looksLikeUrlText(text) &&
+                     !href.includes('/posts/') &&
                      !href.includes('/permalink/') &&
                      !href.includes('story_fbid=') &&
                      !href.includes('/photo') &&
                      !href.includes('/stories/') &&
                      !href.includes('/hashtag/');
             }});
-            const target = preferred[0] || filtered[0] || anchors[0];
-            if (!target) return {{ name: null, url: null }};
-            const name = normalizeText(target.textContent || target.innerText);
-            return {{ name: name || null, url: target.getAttribute('href') }};
+            const target = preferred[0] || filtered[0] || null;
+            const targetName = target ? normalizeText(target.textContent || target.innerText) : null;
+            const name = headingName || targetName;
+            const url = target ? target.getAttribute('href') : null;
+            return {{ name: name || null, url: url || null }};
           }};
 
           const messageNodes = Array.from(document.querySelectorAll('div[data-ad-preview=\"message\"]'));
@@ -288,6 +308,7 @@ def main() -> int:
             data = ensure_required_fields(data, group_id, fill_value=MISSING_FIELD_VALUE)
 
             data["phone_numbers"] = extract_phone_numbers(data.get("text"), data.get("raw_text"))
+            data.update(extract_structured_lead_fields(data))
 
             author = data.get("author") or ""
             text = data.get("text") or ""
