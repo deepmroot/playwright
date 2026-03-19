@@ -35,12 +35,46 @@ All operations use Playwright browser automation with saved authentication sessi
 - 2GB+ RAM (for Playwright browsers)
 - Facebook account with access to target groups/marketplace
 
+## Quick Start
+
+If you just want to get the repo running as fast as possible:
+
+```bash
+# Clone repository
+git clone https://github.com/deepmroot/playwright.git
+cd playwright
+
+# Create virtual environment
+python -m venv .venv
+
+# Activate virtual environment
+source .venv/bin/activate  # Linux/Mac
+# or
+.venv\Scripts\activate     # Windows
+
+# Install dependencies
+pip install -r requirements.txt
+playwright install chromium
+
+# Create Facebook auth session
+python save_fb_auth.py
+
+# Start the API
+python -m uvicorn api.main:app --host 0.0.0.0 --port 8887 --reload
+```
+
+Then open:
+- Browser UI: `http://localhost:8887/ui/`
+- Root redirect: `http://localhost:8887/`
+- Swagger docs: `http://localhost:8887/docs`
+- Health check: `http://localhost:8887/health`
+
 ### Step 1: Clone and Install
 
 ```bash
 # Clone repository
-git clone https://github.com/matthewdonsemail-lab/facebook_playwright.git
-cd facebook_playwright
+git clone https://github.com/deepmroot/playwright.git
+cd playwright
 
 # Create virtual environment
 python -m venv .venv
@@ -114,6 +148,25 @@ curl http://localhost:8887/health
 #   "uptime": 5.2
 # }
 ```
+
+## Easiest Way to Use This Repo
+
+Once the server is running, open the built-in browser UI:
+
+```text
+http://localhost:8887/ui/
+```
+
+From there, a user can:
+- create a workspace login
+- import a Playwright storage state
+- scrape a Facebook group
+- search Marketplace
+- scrape a Marketplace URL
+- fetch listing details
+- check session status
+
+If you prefer raw API calls instead of the UI, use the endpoints documented below or open Swagger at `http://localhost:8887/docs`.
 
 ## Usage Guide
 
